@@ -629,7 +629,10 @@ fun TourSummaryScreen(
                                 val isLiveSession = tourOption.route.routeId == -1L
                                 FilterChip(
                                     selected = selected,
-                                    onClick = { selectedTourIndex = idx },
+                                    onClick = {
+                                        selectedTourIndex = idx
+                                        selectedPointId = null
+                                    },
                                     label = {
                                         Text(
                                             if (isLiveSession) {
@@ -873,7 +876,9 @@ fun TourSummaryScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            val durationMin = (activeRoute.durationSeconds / 60)
+                            val durationMin = if (activeRoute.durationSeconds > 0) {
+                                (activeRoute.durationSeconds.coerceAtLeast(60) / 60)
+                            } else 0
                             TourTelemetryBadge(stringResource(R.string.tour_telemetry_walked, activeRoute.totalDistanceMeters))
                             TourTelemetryBadge(stringResource(R.string.tour_telemetry_duration, durationMin))
                             TourTelemetryBadge(stringResource(R.string.tour_telemetry_blocks, activeRoute.blocksVisitedCount))
@@ -1256,12 +1261,16 @@ private fun GeofenceHistoricalProgressCard(
                         modifier = Modifier.weight(1f)
                     )
                     Text(
-                        text = String.format(
-                            Locale.US,
-                            "GPS %.4f, %.4f",
-                            currentLocationState.latitude,
-                            currentLocationState.longitude
-                        ),
+                        text = if (currentLocationState.hasLocationFix) {
+                            String.format(
+                                Locale.US,
+                                "GPS %.4f, %.4f",
+                                currentLocationState.latitude,
+                                currentLocationState.longitude
+                            )
+                        } else {
+                            stringResource(R.string.gps_acquiring_coords)
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.secondary
                     )

@@ -70,8 +70,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -97,6 +97,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.firebase.configureAppCheck
@@ -181,7 +184,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             var isDarkTheme by rememberSaveable { mutableStateOf(true) }
 
-            SideEffect {
+            LaunchedEffect(isDarkTheme) {
                 val barStyle = if (isDarkTheme) {
                     SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
                 } else {
@@ -229,17 +232,37 @@ fun WanderCastApp(
         showSplashOverlay = false
     }
 
-    var hasLocationPermission by rememberSaveable {
-        mutableStateOf(
+    fun checkLocationPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(
+            baseContext,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED ||
             ContextCompat.checkSelfPermission(
                 baseContext,
-                Manifest.permission.ACCESS_FINE_LOCATION
-            ) == PackageManager.PERMISSION_GRANTED ||
-                ContextCompat.checkSelfPermission(
-                    baseContext,
-                    Manifest.permission.ACCESS_COARSE_LOCATION
-                ) == PackageManager.PERMISSION_GRANTED
-        )
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    var hasLocationPermission by remember {
+        mutableStateOf(checkLocationPermission())
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val grantedNow = checkLocationPermission()
+                hasLocationPermission = grantedNow
+                if (!grantedNow) {
+                    viewModel.stopLiveGpsTracking()
+                    viewModel.stopForegroundWalkService()
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
     }
 
     var pendingForegroundServiceStart by rememberSaveable { mutableStateOf(false) }
@@ -493,12 +516,39 @@ fun WanderCastApp(
                                         selected = selected,
                                         onClick = { currentDestination = dest },
                                         icon = {
-                                            Icon(
-                                                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                                contentDescription = stringResource(dest.labelRes)
+                                            when {
+                                                dest == WanderCastDestination.REWARDS && unlockedBadgesCount > 0 -> {
+                                                    BadgedBox(badge = { Badge { Text("$unlockedBadgesCount") } }) {
+                                                        Icon(
+                                                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                                            contentDescription = stringResource(dest.labelRes)
+                                                        )
+                                                    }
+                                                }
+                                                dest == WanderCastDestination.ARCHIVE && totalArchiveItems > 0 -> {
+                                                    BadgedBox(badge = { Badge { Text("$totalArchiveItems") } }) {
+                                                        Icon(
+                                                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                                            contentDescription = stringResource(dest.labelRes)
+                                                        )
+                                                    }
+                                                }
+                                                else -> {
+                                                    Icon(
+                                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                                        contentDescription = stringResource(dest.labelRes)
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        label = {
+                                            Text(
+                                                text = stringResource(dest.labelRes),
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         },
-                                        label = { Text(stringResource(dest.labelRes)) },
                                         modifier = Modifier.testTag(dest.testTag)
                                     )
                                 }

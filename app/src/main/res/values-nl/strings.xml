@@ -217,7 +217,7 @@
     <string name="tour_route_chip_format">%1$s (%2$d ptn)</string>
     <string name="tour_map_vertices_format">%1$d GPS-routepunten • %2$d/%3$d geofencepunten bezocht</string>
     <string name="map_mode_live_street">Live Straten- &amp; Satellietkaart</string>
-    <string name="map_mode_vector_radar">Vectorradar (100% Offline)</string>
+    <string name="map_mode_vector_radar" formatted="false">Vectorradar (100% Offline)</string>
     <string name="map_layer_dark">Donkere Studio</string>
     <string name="map_layer_daylight">Daglicht Straten</string>
     <string name="map_layer_osm">OSM-Raster</string>
@@ -346,10 +346,10 @@
     <string name="battery_gps_polling_label">GPS-INTERVAL</string>
     <string name="battery_map_refresh_label">KAARTTEGELS</string>
     <string name="battery_map_realtime_value">Realtime (0s)</string>
-    <string name="battery_saver_active_desc">Batterij onder 20%: GPS-interval verlaagd van 4s naar 18s (28m) en kaartverversing beperkt tot intervallen van 12s.</string>
-    <string name="battery_saver_normal_desc">Verlaagt automatisch de GPS-frequentie (4s → 18s) en kaartverversing wanneer de batterij onder de 20% zakt.</string>
-    <string name="battery_mode_auto_chip">Auto (&lt;20%)</string>
-    <string name="battery_simulate_14_btn">Test Lage Batterij (14%)</string>
+    <string name="battery_saver_active_desc" formatted="false">Batterij onder 20%: GPS-interval verlaagd van 4s naar 18s (28m) en kaartverversing beperkt tot intervallen van 12s.</string>
+    <string name="battery_saver_normal_desc" formatted="false">Verlaagt automatisch de GPS-frequentie (4s → 18s) en kaartverversing wanneer de batterij onder de 20% zakt.</string>
+    <string name="battery_mode_auto_chip" formatted="false">Auto (&lt;20%)</string>
+    <string name="battery_simulate_14_btn" formatted="false">Test Lage Batterij (14%)</string>
     <string name="battery_restore_live_btn">Echte Batterij</string>
     <string name="cd_battery_expand">Batterijbesparing uitklappen</string>
     <string name="cd_battery_collapse">Batterijbesparing inklappen</string>

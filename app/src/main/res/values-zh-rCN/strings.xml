@@ -217,7 +217,7 @@
     <string name="tour_route_chip_format">%1$s (%2$d 个点)</string>
     <string name="tour_map_vertices_format">%1$d 个 GPS 轨迹点 • 已访问 %2$d/%3$d 个围栏地标</string>
     <string name="map_mode_live_street">实时街道与卫星地图</string>
-    <string name="map_mode_vector_radar">矢量雷达（100% 离线）</string>
+    <string name="map_mode_vector_radar" formatted="false">矢量雷达（100% 离线）</string>
     <string name="map_layer_dark">深色演播室</string>
     <string name="map_layer_daylight">日间街道</string>
     <string name="map_layer_osm">OSM 网格</string>
@@ -346,10 +346,10 @@
     <string name="battery_gps_polling_label">GPS 轮询频率</string>
     <string name="battery_map_refresh_label">地图瓦片刷新</string>
     <string name="battery_map_realtime_value">实时刷新 (0秒)</string>
-    <string name="battery_saver_active_desc">电量低于 20%（或已开启省电模式）：GPS 轮询间隔从 4 秒延长至 18 秒（28 米位移），地图瓦片重绘限制为 12 秒空闲刷新。</string>
-    <string name="battery_saver_normal_desc">当设备电量低于 20% 时，自动降低 GPS 轮询频率（4 秒 → 18 秒）并减缓地图瓦片刷新率以节省电量。</string>
-    <string name="battery_mode_auto_chip">自动 (&lt;20%)</string>
-    <string name="battery_simulate_14_btn">模拟低电量 (14%)</string>
+    <string name="battery_saver_active_desc" formatted="false">电量低于 20%（或已开启省电模式）：GPS 轮询间隔从 4 秒延长至 18 秒（28 米位移），地图瓦片重绘限制为 12 秒空闲刷新。</string>
+    <string name="battery_saver_normal_desc" formatted="false">当设备电量低于 20% 时，自动降低 GPS 轮询频率（4 秒 → 18 秒）并减缓地图瓦片刷新率以节省电量。</string>
+    <string name="battery_mode_auto_chip" formatted="false">自动 (&lt;20%)</string>
+    <string name="battery_simulate_14_btn" formatted="false">模拟低电量 (14%)</string>
     <string name="battery_restore_live_btn">恢复真实电量</string>
     <string name="cd_battery_expand">展开省电管理</string>
     <string name="cd_battery_collapse">收起省电管理</string>

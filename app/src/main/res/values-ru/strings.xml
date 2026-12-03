@@ -217,7 +217,7 @@
     <string name="tour_route_chip_format">%1$s (%2$d тчк)</string>
     <string name="tour_map_vertices_format">%1$d точек GPS-трека • посещено %2$d/%3$d геозон</string>
     <string name="map_mode_live_street">Живая карта улиц и спутник</string>
-    <string name="map_mode_vector_radar">Векторный радар (100% офлайн)</string>
+    <string name="map_mode_vector_radar" formatted="false">Векторный радар (100% офлайн)</string>
     <string name="map_layer_dark">Темная студия</string>
     <string name="map_layer_daylight">Дневные улицы</string>
     <string name="map_layer_osm">Сетка OSM</string>
@@ -346,10 +346,10 @@
     <string name="battery_gps_polling_label">ОПРОС GPS</string>
     <string name="battery_map_refresh_label">ТАЙЛЫ КАРТЫ</string>
     <string name="battery_map_realtime_value">В реальном времени (0с)</string>
-    <string name="battery_saver_active_desc">Заряд ниже 20%: интервал опроса GPS увеличен с 4с до 18с (28м), а обновление тайлов карты ограничено интервалом 12с.</string>
-    <string name="battery_saver_normal_desc">Автоматически снижает частоту опроса GPS (4с → 18с) и частоту обновления карты при заряде батареи ниже 20%.</string>
-    <string name="battery_mode_auto_chip">Авто (&lt;20%)</string>
-    <string name="battery_simulate_14_btn">Тест низкого заряда (14%)</string>
+    <string name="battery_saver_active_desc" formatted="false">Заряд ниже 20%: интервал опроса GPS увеличен с 4с до 18с (28м), а обновление тайлов карты ограничено интервалом 12с.</string>
+    <string name="battery_saver_normal_desc" formatted="false">Автоматически снижает частоту опроса GPS (4с → 18с) и частоту обновления карты при заряде батареи ниже 20%.</string>
+    <string name="battery_mode_auto_chip" formatted="false">Авто (&lt;20%)</string>
+    <string name="battery_simulate_14_btn" formatted="false">Тест низкого заряда (14%)</string>
     <string name="battery_restore_live_btn">Реальный заряд</string>
     <string name="cd_battery_expand">Развернуть энергосбережение</string>
     <string name="cd_battery_collapse">Свернуть энергосбережение</string>

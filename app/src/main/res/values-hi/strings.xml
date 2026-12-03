@@ -217,7 +217,7 @@
     <string name="tour_route_chip_format">%1$s (%2$d बिंदु)</string>
     <string name="tour_map_vertices_format">%1$d GPS पथ बिंदु • %2$d/%3$d जियोफेंस बिंदु देखे गए</string>
     <string name="map_mode_live_street">लाइव स्ट्रीट और सैटेलाइट मैप</string>
-    <string name="map_mode_vector_radar">वेक्टर रडार (100% ऑफ़लाइन)</string>
+    <string name="map_mode_vector_radar" formatted="false">वेक्टर रडार (100% ऑफ़लाइन)</string>
     <string name="map_layer_dark">डार्क स्टूडियो</string>
     <string name="map_layer_daylight">डेलाइट स्ट्रीट</string>
     <string name="map_layer_osm">OSM ग्रिड</string>
@@ -346,10 +346,10 @@
     <string name="battery_gps_polling_label">GPS पोलिंग</string>
     <string name="battery_map_refresh_label">मैप टाइल्स</string>
     <string name="battery_map_realtime_value">रियल-टाइम (0s)</string>
-    <string name="battery_saver_active_desc">बैटरी 20% से कम: GPS पोलिंग 4s से घटाकर 18s (28m दूरी) की गई और मैप टाइल रिफ्रेश को 12s अंतराल पर सीमित किया गया।</string>
-    <string name="battery_saver_normal_desc">डिवाइस की बैटरी 20% से कम होने पर स्वचालित रूप से GPS पोलिंग आवृत्ति (4s → 18s) और मैप टाइल रिफ्रेश दर को कम करता है।</string>
-    <string name="battery_mode_auto_chip">ऑटो (&lt;20%)</string>
-    <string name="battery_simulate_14_btn">कम बैटरी टेस्ट (14%)</string>
+    <string name="battery_saver_active_desc" formatted="false">बैटरी 20% से कम: GPS पोलिंग 4s से घटाकर 18s (28m दूरी) की गई और मैप टाइल रिफ्रेश को 12s अंतराल पर सीमित किया गया।</string>
+    <string name="battery_saver_normal_desc" formatted="false">डिवाइस की बैटरी 20% से कम होने पर स्वचालित रूप से GPS पोलिंग आवृत्ति (4s → 18s) और मैप टाइल रिफ्रेश दर को कम करता है।</string>
+    <string name="battery_mode_auto_chip" formatted="false">ऑटो (&lt;20%)</string>
+    <string name="battery_simulate_14_btn" formatted="false">कम बैटरी टेस्ट (14%)</string>
     <string name="battery_restore_live_btn">असली बैटरी स्तर</string>
     <string name="cd_battery_expand">बैटरी सेवर खोलें</string>
     <string name="cd_battery_collapse">बैटरी सेवर बंद करें</string>

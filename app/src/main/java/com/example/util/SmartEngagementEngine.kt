@@ -203,6 +203,7 @@ class SmartEngagementEngine(
 
     fun getSessionNumber(): Int = prefs.getInt(KEY_SESSION_COUNT, 1)
 
+    @Synchronized
     fun recordEventAndEvaluate(
         eventType: SmartEventType,
         metadataSummary: String,
@@ -349,6 +350,7 @@ class SmartEngagementEngine(
      * Allows the user or reviewer to manually preview any of the 3 smart popups (Update, Share, Rate)
      * from the Smart Engagement & Event Telemetry Inspector card.
      */
+    @Synchronized
     fun buildManualPreviewProposal(
         promptType: SmartPromptType,
         activeNeighborhood: String,
@@ -469,6 +471,7 @@ class SmartEngagementEngine(
         editor.apply()
     }
 
+    @Synchronized
     fun onPromptAccepted(promptType: SmartPromptType) {
         val editor = prefs.edit()
         val currentDelight = prefs.getInt(KEY_DELIGHT_SCORE, 60)
@@ -495,6 +498,7 @@ class SmartEngagementEngine(
         editor.apply()
     }
 
+    @Synchronized
     fun onPromptSnoozed(promptType: SmartPromptType) {
         val now = System.currentTimeMillis()
         val editor = prefs.edit().putLong(KEY_LAST_GLOBAL_PROMPT_TS, now)
@@ -526,6 +530,7 @@ class SmartEngagementEngine(
         editor.apply()
     }
 
+    @Synchronized
     fun onPromptOptOutForever(promptType: SmartPromptType) {
         val editor = prefs.edit()
         when (promptType) {
@@ -548,6 +553,7 @@ class SmartEngagementEngine(
         editor.apply()
     }
 
+    @Synchronized
     fun resetAllPromptCooldownsForTesting() {
         promptsShownThisSession = 0
         prefs.edit()
@@ -572,6 +578,7 @@ class SmartEngagementEngine(
             "All prompt cooldowns, opt-outs & session caps reset. Delight Score set to 70/100."
     }
 
+    @Synchronized
     fun buildTelemetrySnapshot(): SmartEngagementTelemetryState {
         val now = System.currentTimeMillis()
         val sessionAgeMs = (now - sessionStartTimestampMs).coerceAtLeast(0L)

@@ -217,7 +217,7 @@
     <string name="tour_route_chip_format">%1$s (%2$d จุด)</string>
     <string name="tour_map_vertices_format">พิกัดเส้นทาง GPS %1$d จุด • เช็กอินจีโอเฟนซ์ %2$d/%3$d จุด</string>
     <string name="map_mode_live_street">แผนที่ถนนและดาวเทียมสด</string>
-    <string name="map_mode_vector_radar">เรดาร์เวกเตอร์ (ออฟไลน์ 100%)</string>
+    <string name="map_mode_vector_radar" formatted="false">เรดาร์เวกเตอร์ (ออฟไลน์ 100%)</string>
     <string name="map_layer_dark">สตูดิโอโทนมืด</string>
     <string name="map_layer_daylight">ถนนกลางวัน</string>
     <string name="map_layer_osm">ตาราง OSM</string>
@@ -346,10 +346,10 @@
     <string name="battery_gps_polling_label">ความถี่ GPS</string>
     <string name="battery_map_refresh_label">ไทล์แผนที่</string>
     <string name="battery_map_realtime_value">เรียลไทม์ (0 วิ)</string>
-    <string name="battery_saver_active_desc">แบตเตอรี่ต่ำกว่า 20%: ลดความถี่การดึงพิกัด GPS จาก 4 วิ เป็น 18 วิ (ระยะ 28 ม.) และชะลอการรีเฟรชแผนที่เป็นทุก 12 วิ</string>
-    <string name="battery_saver_normal_desc">ลดความถี่การตรวจสอบ GPS (4 วิ → 18 วิ) และลดอัตราการรีเฟรชไทล์แผนที่โดยอัตโนมัติเมื่อแบตเตอรี่ต่ำกว่า 20%</string>
-    <string name="battery_mode_auto_chip">อัตโนมัติ (&lt;20%)</string>
-    <string name="battery_simulate_14_btn">จำลองแบตต่ำ (14%)</string>
+    <string name="battery_saver_active_desc" formatted="false">แบตเตอรี่ต่ำกว่า 20%: ลดความถี่การดึงพิกัด GPS จาก 4 วิ เป็น 18 วิ (ระยะ 28 ม.) และชะลอการรีเฟรชแผนที่เป็นทุก 12 วิ</string>
+    <string name="battery_saver_normal_desc" formatted="false">ลดความถี่การตรวจสอบ GPS (4 วิ → 18 วิ) และลดอัตราการรีเฟรชไทล์แผนที่โดยอัตโนมัติเมื่อแบตเตอรี่ต่ำกว่า 20%</string>
+    <string name="battery_mode_auto_chip" formatted="false">อัตโนมัติ (&lt;20%)</string>
+    <string name="battery_simulate_14_btn" formatted="false">จำลองแบตต่ำ (14%)</string>
     <string name="battery_restore_live_btn">ใช้ค่าแบตจริง</string>
     <string name="cd_battery_expand">ขยายโหมดประหยัดแบตเตอรี่</string>
     <string name="cd_battery_collapse">ย่อโหมดประหยัดแบตเตอรี่</string>

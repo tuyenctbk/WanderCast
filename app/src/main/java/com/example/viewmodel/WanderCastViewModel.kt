@@ -45,6 +45,7 @@ import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -55,6 +56,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -316,6 +318,12 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
 
     private var lastLoggedScreenRoute: String = ""
     private val badgeSeedMutex = Mutex()
+    private var documentaryJob: Job? = null
+    private var qaJob: Job? = null
+    private var walkingRouteJob: Job? = null
+    private var triviaJob: Job? = null
+    private var lookaheadJob: Job? = null
+    private var visionJob: Job? = null
 
     private var sessionStartTimestamp: Long = System.currentTimeMillis()
     private val sessionWaypoints = mutableListOf<RouteWaypoint>()
@@ -606,9 +614,11 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     private fun updateQuotaStats(transform: (QuotaAndCacheStats) -> QuotaAndCacheStats) {
-        val updated = transform(_quotaStats.value)
-        _quotaStats.value = updated
-        persistQuotaStats(updated)
+        var latest = _quotaStats.value
+        _quotaStats.update { current ->
+            transform(current).also { latest = it }
+        }
+        persistQuotaStats(latest)
     }
 
     private fun loadInitialQuotaStats(): QuotaAndCacheStats {
@@ -622,7 +632,7 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
         val today = currentCalendarDayKey()
         val savedDate = prefs.getString(KEY_DAILY_API_DATE, "") ?: ""
         val dailyUsed = if (savedDate == today) prefs.getInt(KEY_DAILY_API_USED, 0) else 0
-        val dailyBudget = prefs.getInt(KEY_DAILY_API_BUDGET, 20).coerceIn(5, 100)
+        val dailyBudget = prefs.getInt(KEY_DAILY_API_BUDGET, 20).coerceIn(5, 60)
         val cacheHits = prefs.getInt(KEY_CACHE_HITS_SAVED, 0)
         val spatialEnabled = prefs.getBoolean(KEY_SPATIAL_CACHE_ENABLED, true)
         val savedTierName = prefs.getString(KEY_SELECTED_AI_TIER, null)
@@ -1013,7 +1023,7 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun setDailyApiBudget(budget: Int) {
-        updateQuotaStats { it.copy(dailyApiCallBudget = budget.coerceIn(5, 100)) }
+        updateQuotaStats { it.copy(dailyApiCallBudget = budget.coerceIn(5, 60)) }
     }
 
     fun setAutoTriggerOnGeofence(enabled: Boolean) {
@@ -1100,6 +1110,11 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
         val nearbySummary = blockState.activeGeofenceNodes.joinToString(", ") {
             "${it.title} (${it.distanceMeters}m)"
         }
+        val beaconClause = if (nearbySummary.isNotBlank()) {
+            "while active geofence beacons track $nearbySummary."
+        } else {
+            "while your ${blockState.triggerThresholdMeters}m geofence perimeter tracks every block crossing."
+        }
         val currentNarrator = ttsManager.state.value
         return EpisodeEntity(
             title = "Field Dispatch: ${blockState.streetBlockLabel}",
@@ -1111,7 +1126,7 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
             hookLine = "Entering the ${blockState.streetBlockLabel} architectural corridor in ${blockState.neighborhoodName}.",
             narrativeScript = "You are walking along ${blockState.streetBlockLabel} in the heart of ${blockState.neighborhoodName}. " +
                 "Even as WanderCast runs in zero-token offline archive mode, the street grid around coordinates ${String.format(Locale.US, "%.4f, %.4f", blockState.latitude, blockState.longitude)} reveals layers of urban design. " +
-                "Notice how the corner lot geometry and cornice lines frame the intersection, while active geofence beacons track $nearbySummary. " +
+                "Notice how the corner lot geometry and cornice lines frame the intersection, $beaconClause " +
                 "Every block in ${blockState.cityRegion} carries its own stratigraphy of early transit corridors, masonry craft, and neighborhood gathering places.",
             fieldFactsJoined = listOf(
                 "Current street sector: ${blockState.streetBlockLabel} (${blockState.cityRegion})",
@@ -1127,6 +1142,28 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
         )
     }
 
+    private fun extractJsonObject(raw: String): JSONObject {
+        val trimmed = raw.trim()
+        val unwrapped = if (trimmed.startsWith("```")) {
+            trimmed
+                .removePrefix("```json")
+                .removePrefix("```JSON")
+                .removePrefix("```")
+                .removeSuffix("```")
+                .trim()
+        } else {
+            trimmed
+        }
+        val start = unwrapped.indexOf('{')
+        val end = unwrapped.lastIndexOf('}')
+        val candidate = if (start >= 0 && end > start) {
+            unwrapped.substring(start, end + 1)
+        } else {
+            unwrapped
+        }
+        return JSONObject(candidate)
+    }
+
     /**
      * Executes a direct REST request to Google's Gemini API when the user provides their own
      * optional BYOK API key ($0 developer cost).
@@ -1135,13 +1172,14 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
         apiKey: String,
         prompt: String
     ): String = withContext(Dispatchers.IO) {
-        val endpoint = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey")
+        val endpoint = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent")
         val conn = (endpoint.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 20_000
             readTimeout = 35_000
             doOutput = true
             setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            setRequestProperty("x-goog-api-key", apiKey.trim())
         }
 
         try {
@@ -1195,7 +1233,8 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
         customFocusNote: String? = null,
         forceBypassCache: Boolean = false
     ) {
-        viewModelScope.launch {
+        documentaryJob?.cancel()
+        documentaryJob = viewModelScope.launch {
             val stats = _quotaStats.value
 
             // 1. Check Spatial Geohash / Block Cache first to save 100% of API cost on visited blocks
@@ -1317,7 +1356,7 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
                     }
                 }
 
-                val json = JSONObject(jsonString)
+                val json = extractJsonObject(jsonString)
                 val title = json.getString("episodeTitle")
                 val callSign = json.optString("stationCallSign", lens.frequencyTag)
                 val hook = json.getString("hookLine")
@@ -1452,7 +1491,8 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
             return
         }
 
-        viewModelScope.launch {
+        triviaJob?.cancel()
+        triviaJob = viewModelScope.launch {
             _urbanTriviaState.value = UrbanTriviaState.Generating
 
             val shouldUseLocalZeroTokenTrivia =
@@ -1490,7 +1530,7 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
                 } else {
                     withTimeout(FALLBACK_TIMEOUT_MS) { streamJsonText(triviaChallengeModel, prompt) }
                 }
-                val json = JSONObject(jsonStr)
+                val json = extractJsonObject(jsonStr)
                 val q = json.getString("question")
                 val optsArr = json.getJSONArray("options")
                 val opts = (0 until optsArr.length()).map { optsArr.getString(it) }.take(3)
@@ -1597,7 +1637,8 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
      */
     fun analyzeArchitectureOrPlaquePhoto(bitmap: Bitmap) {
         val currentBlock = locationState.value
-        viewModelScope.launch {
+        visionJob?.cancel()
+        visionJob = viewModelScope.launch {
             _visionScannerState.value = VisionScannerState.Analyzing
             try {
                 val scaledBitmap = scaleBitmapDown(bitmap, 1024)
@@ -1629,7 +1670,7 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
                         throw IllegalStateException("Vision model returned an empty response.")
                     }
                 }
-                val json = JSONObject(jsonString)
+                val json = extractJsonObject(jsonString)
                 val title = json.getString("landmarkTitle")
                 val style = json.getString("architecturalStyle")
                 val era = json.getString("eraEstimate")
@@ -1681,7 +1722,8 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
             return
         }
         val lens = _selectedLens.value
-        viewModelScope.launch {
+        walkingRouteJob?.cancel()
+        walkingRouteJob = viewModelScope.launch {
             _walkingRouteState.value = WalkingRouteState.Generating
             val prompt = buildString {
                 appendLine("Design a fascinating 3-stop neighborhood walking audio tour in ${currentLanguageNameForPrompt()} starting from ${currentBlock.streetBlockLabel} in ${currentBlock.neighborhoodName} (GPS: ${currentBlock.latitude}, ${currentBlock.longitude}).")
@@ -1697,7 +1739,7 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
                 } else {
                     withTimeout(FALLBACK_TIMEOUT_MS) { streamJsonText(walkingRouteModel, prompt) }
                 }
-                val json = JSONObject(jsonString)
+                val json = extractJsonObject(jsonString)
                 val tourTitle = json.getString("tourTitle")
                 val totalMinutes = json.optInt("totalMinutes", 25)
                 val totalDistanceLabel = json.optString("totalDistanceLabel", "1.2 km")
@@ -1789,7 +1831,8 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
             totalDistanceMeters = (totalMinutes * 65).coerceAtLeast(350),
             durationSeconds = totalMinutes * 60,
             blocksVisitedCount = stops.size.coerceAtLeast(1),
-            narrativesGeneratedCount = sessionEpisodeIds.size.coerceAtLeast(if (_activeEpisode.value != null) 1 else 0),
+            narrativesGeneratedCount = synchronized(sessionEpisodeIds) { sessionEpisodeIds.size }
+                .coerceAtLeast(if (_activeEpisode.value != null) 1 else 0),
             editorialLens = lens.label,
             googleMapsUrl = mapsUrl,
             startedAtTimestamp = sessionStartTimestamp,
@@ -1826,7 +1869,8 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
         val currentEp = _activeEpisode.value
         val stats = _quotaStats.value
 
-        viewModelScope.launch {
+        qaJob?.cancel()
+        qaJob = viewModelScope.launch {
             _liveHostQaState.value = LiveHostQaState.Loading(trimmed)
             val accumulated = StringBuilder()
 
@@ -1859,7 +1903,7 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
                             "$prompt\nReturn JSON with key: reply (string)."
                         )
                     }
-                    val parsedReply = runCatching { JSONObject(jsonReply).optString("reply", jsonReply) }
+                    val parsedReply = runCatching { extractJsonObject(jsonReply).optString("reply", jsonReply) }
                         .getOrDefault(jsonReply)
                     accumulated.append(parsedReply)
                 } else {
@@ -2027,7 +2071,12 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             repository.deleteEpisode(episodeId)
             if (_activeEpisode.value?.id == episodeId) {
+                ttsManager.stop()
                 _activeEpisode.value = null
+            }
+            val currentState = _episodeState.value
+            if (currentState is EpisodeGenerationState.Success && currentState.episode.id == episodeId) {
+                _episodeState.value = EpisodeGenerationState.Idle
             }
         }
     }
@@ -2158,7 +2207,8 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
         val targetLng = currentLoc.predictedNextIntersectionLng
         val targetHint = currentLoc.predictedNextBlockHint
 
-        viewModelScope.launch {
+        lookaheadJob?.cancel()
+        lookaheadJob = viewModelScope.launch {
             // Check if the predicted intersection is already warmed in the 65m spatial cache
             val existingCached = findSpatialCachedEpisode(
                 lat = targetLat,
@@ -2208,7 +2258,7 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
                     } else {
                         withTimeout(FALLBACK_TIMEOUT_MS) { streamJsonText(ecoDocumentaryModel, prompt) }
                     }
-                    val json = JSONObject(jsonString)
+                    val json = extractJsonObject(jsonString)
                     val title = json.getString("episodeTitle")
                     val callSign = json.optString("stationCallSign", "${lens.frequencyTag} • LOOKAHEAD")
                     val hook = json.getString("hookLine")

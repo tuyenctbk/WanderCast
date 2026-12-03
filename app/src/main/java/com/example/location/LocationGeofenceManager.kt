@@ -20,12 +20,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -92,12 +94,14 @@ class LocationGeofenceManager(
     private val _locationState = MutableStateFlow(LocationBlockState())
     val locationState: StateFlow<LocationBlockState> = _locationState.asStateFlow()
 
-    private var lastBroadcastLat: Double = 0.0
-    private var lastBroadcastLng: Double = 0.0
-    private var previousLat: Double = 0.0
-    private var previousLng: Double = 0.0
-    private var hasReceivedInitialFix = false
+    @Volatile private var lastBroadcastLat: Double = 0.0
+    @Volatile private var lastBroadcastLng: Double = 0.0
+    @Volatile private var previousLat: Double = 0.0
+    @Volatile private var previousLng: Double = 0.0
+    @Volatile private var hasReceivedInitialFix = false
+    @Volatile private var isDirectGpsRegistered = false
     private val coordinateMutex = Mutex()
+    private val locationUpdateGeneration = AtomicLong(0L)
 
     private val locationCallback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
@@ -118,10 +122,13 @@ class LocationGeofenceManager(
         // Observe Foreground LocationService running status
         scope.launch {
             LocationServiceBus.isForegroundServiceRunning.collect { running ->
-                _locationState.value = _locationState.value.copy(
-                    isForegroundServiceActive = running,
-                    isLiveGpsActive = running || _locationState.value.isLiveGpsActive
-                )
+                _locationState.update { current ->
+                    current.copy(
+                        isForegroundServiceActive = running,
+                        isLiveGpsActive = running || isDirectGpsRegistered,
+                        isFieldStepperMode = if (running) false else current.isFieldStepperMode
+                    )
+                }
             }
         }
 
@@ -150,24 +157,26 @@ class LocationGeofenceManager(
     }
 
     fun startForegroundServiceTracking() {
-        try {
-            LocationService.start(context)
-            _locationState.value = _locationState.value.copy(
-                isForegroundServiceActive = true,
-                isLiveGpsActive = true,
-                isFieldStepperMode = false
-            )
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to start Foreground LocationService", e)
+        val started = LocationService.start(context)
+        if (!started) {
+            _locationState.update {
+                it.copy(
+                    isForegroundServiceActive = LocationServiceBus.isForegroundServiceRunning.value,
+                    isLiveGpsActive = LocationServiceBus.isForegroundServiceRunning.value || isDirectGpsRegistered
+                )
+            }
         }
     }
 
     fun stopForegroundServiceTracking() {
         try {
             LocationService.stop(context)
-            _locationState.value = _locationState.value.copy(
-                isForegroundServiceActive = false
-            )
+            _locationState.update {
+                it.copy(
+                    isForegroundServiceActive = false,
+                    isLiveGpsActive = isDirectGpsRegistered
+                )
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to stop Foreground LocationService", e)
         }
@@ -199,13 +208,19 @@ class LocationGeofenceManager(
                 locationCallback,
                 Looper.getMainLooper()
             )
-            _locationState.value = _locationState.value.copy(
-                isLiveGpsActive = true,
-                isFieldStepperMode = false
-            )
+            isDirectGpsRegistered = true
+            _locationState.update {
+                it.copy(
+                    isLiveGpsActive = true,
+                    isFieldStepperMode = false
+                )
+            }
         } catch (e: SecurityException) {
             Log.e(TAG, "Location permission missing when starting GPS updates", e)
-            _locationState.value = _locationState.value.copy(isLiveGpsActive = false)
+            isDirectGpsRegistered = false
+            _locationState.update {
+                it.copy(isLiveGpsActive = LocationServiceBus.isForegroundServiceRunning.value)
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to start location updates", e)
         }
@@ -243,12 +258,15 @@ class LocationGeofenceManager(
     }
 
     fun stopLiveGpsUpdates() {
+        isDirectGpsRegistered = false
         try {
             fusedLocationClient.removeLocationUpdates(locationCallback)
         } catch (e: Exception) {
             Log.w(TAG, "Error removing location updates", e)
         }
-        _locationState.value = _locationState.value.copy(isLiveGpsActive = false)
+        _locationState.update {
+            it.copy(isLiveGpsActive = LocationServiceBus.isForegroundServiceRunning.value)
+        }
     }
 
     fun cleanup() {
@@ -297,6 +315,7 @@ class LocationGeofenceManager(
     }
 
     fun jumpToCustomLocation(customQueryLabel: String, lat: Double, lng: Double, triggerEpisode: Boolean = true) {
+        locationUpdateGeneration.incrementAndGet()
         val safeLat = lat.coerceIn(-90.0, 90.0)
         val safeLng = lng.coerceIn(-180.0, 180.0)
         lastBroadcastLat = safeLat
@@ -306,25 +325,27 @@ class LocationGeofenceManager(
         hasReceivedInitialFix = true
 
         val (predLat, predLng) = projectPointAhead(safeLat, safeLng, 0f, 95.0)
-        val updated = _locationState.value.copy(
-            hasLocationFix = true,
-            latitude = safeLat,
-            longitude = safeLng,
-            streetBlockLabel = customQueryLabel,
-            neighborhoodName = customQueryLabel,
-            cityRegion = customQueryLabel,
-            headingDegrees = 0f,
-            headingCardinal = "N",
-            predictedNextIntersectionLat = predLat,
-            predictedNextIntersectionLng = predLng,
-            predictedNextBlockHint = "$customQueryLabel • +95m N",
-            isFieldStepperMode = true,
-            distanceFromLastBroadcastMeters = 0,
-            blocksExploredCount = _locationState.value.blocksExploredCount + 1
-        )
-        _locationState.value = updated
+        var updatedSnapshot = _locationState.value
+        _locationState.update { current ->
+            current.copy(
+                hasLocationFix = true,
+                latitude = safeLat,
+                longitude = safeLng,
+                streetBlockLabel = customQueryLabel,
+                neighborhoodName = customQueryLabel,
+                cityRegion = customQueryLabel,
+                headingDegrees = 0f,
+                headingCardinal = "N",
+                predictedNextIntersectionLat = predLat,
+                predictedNextIntersectionLng = predLng,
+                predictedNextBlockHint = "$customQueryLabel • +95m N",
+                isFieldStepperMode = true,
+                distanceFromLastBroadcastMeters = 0,
+                blocksExploredCount = current.blocksExploredCount + 1
+            ).also { updatedSnapshot = it }
+        }
         if (triggerEpisode) {
-            onGeofenceBlockEntered(updated)
+            onGeofenceBlockEntered(updatedSnapshot)
         }
     }
 
@@ -335,8 +356,10 @@ class LocationGeofenceManager(
         speed: Float,
         fromLiveGps: Boolean
     ) {
+        val generationAtEnqueue = locationUpdateGeneration.get()
         scope.launch(Dispatchers.IO) {
             coordinateMutex.withLock {
+                if (locationUpdateGeneration.get() != generationAtEnqueue) return@withLock
                 val current = _locationState.value
                 val isFirstFix = !hasReceivedInitialFix
                 if (isFirstFix) {
@@ -355,11 +378,13 @@ class LocationGeofenceManager(
                 }
                 val cardinal = cardinalFromBearing(computedBearing)
                 val (predLat, predLng) = projectPointAhead(lat, lng, computedBearing, 95.0)
-                previousLat = lat
-                previousLng = lng
 
                 val distFromLastBroadcast = haversineMeters(lastBroadcastLat, lastBroadcastLng, lat, lng).roundToInt()
                 val geocoded = reverseGeocodeBlock(lat, lng)
+                // Discard stale geocoded fix if a manual jump occurred while awaiting geocoder
+                if (locationUpdateGeneration.get() != generationAtEnqueue) return@withLock
+                previousLat = lat
+                previousLng = lng
                 val blockTitle = geocoded.first ?: formatCoordFallbackBlock(lat, lng)
                 val neighborhood = geocoded.second ?: current.neighborhoodName.ifBlank { blockTitle }
                 val city = geocoded.third ?: current.cityRegion.ifBlank { neighborhood }

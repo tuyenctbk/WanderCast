@@ -217,7 +217,7 @@
     <string name="tour_route_chip_format">%1$s (%2$d지점)</string>
     <string name="tour_map_vertices_format">GPS 경로점 %1$d개 • 지오펜스 %2$d/%3$d곳 방문</string>
     <string name="map_mode_live_street">실시간 거리 및 위성 지도</string>
-    <string name="map_mode_vector_radar">벡터 레이더 (100% 오프라인)</string>
+    <string name="map_mode_vector_radar" formatted="false">벡터 레이더 (100% 오프라인)</string>
     <string name="map_layer_dark">다크 스튜디오</string>
     <string name="map_layer_daylight">주간 거리</string>
     <string name="map_layer_osm">OSM 그리드</string>
@@ -346,10 +346,10 @@
     <string name="battery_gps_polling_label">GPS 폴링 주기</string>
     <string name="battery_map_refresh_label">지도 타일 갱신</string>
     <string name="battery_map_realtime_value">실시간 (0초)</string>
-    <string name="battery_saver_active_desc">배터리 20% 미만: GPS 수신 주기를 4초에서 18초(28m 이동)로 늦추고 지도 타일 새로고침을 12초 간격으로 제한하여 배터리를 보호합니다.</string>
-    <string name="battery_saver_normal_desc">기기 배터리가 20% 미만으로 떨어지면 자동으로 GPS 폴링 빈도(4초→18초)와 지도 타일 새로고침 속도를 낮춥니다.</string>
-    <string name="battery_mode_auto_chip">자동 (&lt;20%)</string>
-    <string name="battery_simulate_14_btn">저전력 테스트 (14%)</string>
+    <string name="battery_saver_active_desc" formatted="false">배터리 20% 미만: GPS 수신 주기를 4초에서 18초(28m 이동)로 늦추고 지도 타일 새로고침을 12초 간격으로 제한하여 배터리를 보호합니다.</string>
+    <string name="battery_saver_normal_desc" formatted="false">기기 배터리가 20% 미만으로 떨어지면 자동으로 GPS 폴링 빈도(4초→18초)와 지도 타일 새로고침 속도를 낮춥니다.</string>
+    <string name="battery_mode_auto_chip" formatted="false">자동 (&lt;20%)</string>
+    <string name="battery_simulate_14_btn" formatted="false">저전력 테스트 (14%)</string>
     <string name="battery_restore_live_btn">실제 배터리 복원</string>
     <string name="cd_battery_expand">배터리 절약 펼치기</string>
     <string name="cd_battery_collapse">배터리 절약 접기</string>

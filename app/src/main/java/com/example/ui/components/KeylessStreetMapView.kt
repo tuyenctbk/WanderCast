@@ -205,8 +205,10 @@ fun KeylessInteractiveStreetMapView(
                 setLayerType(View.LAYER_TYPE_SOFTWARE, null)
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
+                settings.allowFileAccess = false
+                settings.allowContentAccess = false
                 settings.cacheMode = WebSettings.LOAD_DEFAULT
-                settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 setBackgroundColor(0xFF0D1117.toInt())
 
                 addJavascriptInterface(
@@ -693,6 +695,10 @@ private const val LEAFLET_MAP_HTML = """
           .addTo(routeLayerGroup);
         markersById[epId] = m;
       })(pt.id);
+    }
+
+    if (latlngs.length === 0 && currentGps && isValidCoord(currentGps.lat, currentGps.lng)) {
+      latlngs.push([currentGps.lat, currentGps.lng]);
     }
 
     if (latlngs.length >= 2) {

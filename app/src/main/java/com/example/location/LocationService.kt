@@ -27,12 +27,17 @@ import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 private const val TAG = "WanderCastLocService"
@@ -43,6 +48,11 @@ data class LocationFixEvent(
     val accuracyMeters: Float,
     val speedMetersPerSec: Float,
     val timestampMillis: Long = System.currentTimeMillis()
+)
+
+data class NotificationStatusUpdate(
+    val blockTitle: String,
+    val statusSubtitle: String
 )
 
 /**
@@ -63,6 +73,12 @@ object LocationServiceBus {
     private val _batteryPowerProfile = MutableStateFlow(BatteryPowerProfileState())
     val batteryPowerProfile: StateFlow<BatteryPowerProfileState> = _batteryPowerProfile.asStateFlow()
 
+    private val _notificationStatusUpdates = MutableSharedFlow<NotificationStatusUpdate>(extraBufferCapacity = 8)
+    val notificationStatusUpdates: SharedFlow<NotificationStatusUpdate> = _notificationStatusUpdates.asSharedFlow()
+
+    private val _powerProfileChangeTrigger = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    val powerProfileChangeTrigger: SharedFlow<Unit> = _powerProfileChangeTrigger.asSharedFlow()
+
     fun setServiceRunning(running: Boolean) {
         _isForegroundServiceRunning.value = running
     }
@@ -78,12 +94,21 @@ object LocationServiceBus {
     fun updateBatteryPowerProfile(profile: BatteryPowerProfileState) {
         _batteryPowerProfile.value = profile
     }
+
+    fun emitNotificationStatusUpdate(blockTitle: String, statusSubtitle: String) {
+        _notificationStatusUpdates.tryEmit(NotificationStatusUpdate(blockTitle, statusSubtitle))
+    }
+
+    fun emitPowerProfileChanged() {
+        _powerProfileChangeTrigger.tryEmit(Unit)
+    }
 }
 
 class LocationService : Service() {
 
     private lateinit var fusedLocationClient: FusedLocationProviderClient
     private lateinit var notificationManager: NotificationManager
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private var currentBlockTitle: String = ""
     private var currentStatusSubtitle: String = ""
@@ -120,6 +145,22 @@ class LocationService : Service() {
         currentBlockTitle = getString(R.string.notif_default_title)
         currentStatusSubtitle = getString(R.string.notif_default_subtitle)
         createNotificationChannel()
+        serviceScope.launch {
+            LocationServiceBus.notificationStatusUpdates.collect { update ->
+                if (update.blockTitle.isNotBlank()) currentBlockTitle = update.blockTitle
+                if (update.statusSubtitle.isNotBlank()) currentStatusSubtitle = update.statusSubtitle
+                if (LocationServiceBus.isForegroundServiceRunning.value) {
+                    updateForegroundNotification(currentBlockTitle, currentStatusSubtitle)
+                }
+            }
+        }
+        serviceScope.launch {
+            LocationServiceBus.powerProfileChangeTrigger.collect {
+                if (LocationServiceBus.isForegroundServiceRunning.value) {
+                    reconfigureGpsPollingForCurrentPowerProfile()
+                }
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -131,7 +172,7 @@ class LocationService : Service() {
 
             ACTION_TRIGGER_NOW -> {
                 LocationServiceBus.emitManualBroadcastRequest()
-                return START_STICKY
+                return START_NOT_STICKY
             }
 
             ACTION_UPDATE_NOTIFICATION -> {
@@ -142,19 +183,19 @@ class LocationService : Service() {
                 if (LocationServiceBus.isForegroundServiceRunning.value) {
                     updateForegroundNotification(currentBlockTitle, currentStatusSubtitle)
                 }
-                return START_STICKY
+                return START_NOT_STICKY
             }
 
             ACTION_UPDATE_POWER_PROFILE -> {
                 if (LocationServiceBus.isForegroundServiceRunning.value) {
                     reconfigureGpsPollingForCurrentPowerProfile()
                 }
-                return START_STICKY
+                return START_NOT_STICKY
             }
 
             else -> {
                 startForegroundTracking()
-                return START_STICKY
+                return START_NOT_STICKY
             }
         }
     }
@@ -274,6 +315,7 @@ class LocationService : Service() {
     }
 
     override fun onDestroy() {
+        serviceScope.cancel()
         try {
             fusedLocationClient.removeLocationUpdates(locationCallback)
         } catch (e: Exception) {
@@ -387,11 +429,18 @@ class LocationService : Service() {
         const val EXTRA_BLOCK_TITLE = "extra_block_title"
         const val EXTRA_STATUS_SUBTITLE = "extra_status_subtitle"
 
-        fun start(context: Context) {
-            val intent = Intent(context, LocationService::class.java).apply {
-                action = ACTION_START_SERVICE
+        fun start(context: Context): Boolean {
+            return try {
+                val intent = Intent(context, LocationService::class.java).apply {
+                    action = ACTION_START_SERVICE
+                }
+                ContextCompat.startForegroundService(context, intent)
+                true
+            } catch (e: Exception) {
+                Log.e(TAG, "Unable to start foreground LocationService", e)
+                LocationServiceBus.setServiceRunning(false)
+                false
             }
-            ContextCompat.startForegroundService(context, intent)
         }
 
         fun stop(context: Context) {
@@ -403,35 +452,21 @@ class LocationService : Service() {
                 return
             }
             try {
-                val intent = Intent(context, LocationService::class.java).apply {
-                    action = ACTION_STOP_SERVICE
-                }
-                context.startService(intent)
-            } catch (_: Exception) {
                 context.stopService(Intent(context, LocationService::class.java))
+            } catch (_: Exception) {
+            } finally {
                 LocationServiceBus.setServiceRunning(false)
             }
         }
 
         fun updateNotificationStatus(context: Context, blockTitle: String, statusSubtitle: String) {
             if (!LocationServiceBus.isForegroundServiceRunning.value) return
-            val intent = Intent(context, LocationService::class.java).apply {
-                action = ACTION_UPDATE_NOTIFICATION
-                putExtra(EXTRA_BLOCK_TITLE, blockTitle)
-                putExtra(EXTRA_STATUS_SUBTITLE, statusSubtitle)
-            }
-            context.startService(intent)
+            LocationServiceBus.emitNotificationStatusUpdate(blockTitle, statusSubtitle)
         }
 
         fun notifyPowerProfileChanged(context: Context) {
             if (!LocationServiceBus.isForegroundServiceRunning.value) return
-            try {
-                val intent = Intent(context, LocationService::class.java).apply {
-                    action = ACTION_UPDATE_POWER_PROFILE
-                }
-                context.startService(intent)
-            } catch (_: Exception) {
-            }
+            LocationServiceBus.emitPowerProfileChanged()
         }
     }
 }

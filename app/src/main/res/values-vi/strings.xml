@@ -217,7 +217,7 @@
     <string name="tour_route_chip_format">%1$s (%2$d điểm)</string>
     <string name="tour_map_vertices_format">%1$d tọa độ GPS • đã ghé %2$d/%3$d điểm geofence</string>
     <string name="map_mode_live_street">Bản Đồ Phố &amp; Vệ Tinh Trực Tiếp</string>
-    <string name="map_mode_vector_radar">Radar Vector (100% Ngoại Tuyến)</string>
+    <string name="map_mode_vector_radar" formatted="false">Radar Vector (100% Ngoại Tuyến)</string>
     <string name="map_layer_dark">Phòng Thu Tối</string>
     <string name="map_layer_daylight">Đường Phố Ban Ngày</string>
     <string name="map_layer_osm">Lưới OSM</string>
@@ -346,10 +346,10 @@
     <string name="battery_gps_polling_label">CHU KỲ GPS</string>
     <string name="battery_map_refresh_label">Ô BẢN ĐỒ</string>
     <string name="battery_map_realtime_value">Thời gian thực (0s)</string>
-    <string name="battery_saver_active_desc">Pin dưới 20% (hoặc bật chế độ Eco): Giảm tần suất lấy mẫu GPS từ 4s xuống 18s (dịch chuyển 28m) và giãn chu kỳ tải ô bản đồ xuống 12s để tiết kiệm pin.</string>
-    <string name="battery_saver_normal_desc">Tự động giảm tần suất định vị GPS (4s → 18s) và hạ tốc độ làm mới ô bản đồ khi pin thiết bị xuống dưới 20%.</string>
-    <string name="battery_mode_auto_chip">Tự động (&lt;20%)</string>
-    <string name="battery_simulate_14_btn">Thử Pin Yếu (14%)</string>
+    <string name="battery_saver_active_desc" formatted="false">Pin dưới 20% (hoặc bật chế độ Eco): Giảm tần suất lấy mẫu GPS từ 4s xuống 18s (dịch chuyển 28m) và giãn chu kỳ tải ô bản đồ xuống 12s để tiết kiệm pin.</string>
+    <string name="battery_saver_normal_desc" formatted="false">Tự động giảm tần suất định vị GPS (4s → 18s) và hạ tốc độ làm mới ô bản đồ khi pin thiết bị xuống dưới 20%.</string>
+    <string name="battery_mode_auto_chip" formatted="false">Tự động (&lt;20%)</string>
+    <string name="battery_simulate_14_btn" formatted="false">Thử Pin Yếu (14%)</string>
     <string name="battery_restore_live_btn">Khôi Phục Pin Thực</string>
     <string name="cd_battery_expand">Mở rộng trình tiết kiệm pin</string>
     <string name="cd_battery_collapse">Thu gọn trình tiết kiệm pin</string>

@@ -217,7 +217,7 @@
     <string name="tour_route_chip_format">%1$s (%2$d pts)</string>
     <string name="tour_map_vertices_format">%1$d sommets GPS • %2$d/%3$d points geofence visités</string>
     <string name="map_mode_live_street">Carte Rues &amp; Satellite en Direct</string>
-    <string name="map_mode_vector_radar">Radar Vectoriel (100% Hors Ligne)</string>
+    <string name="map_mode_vector_radar" formatted="false">Radar Vectoriel (100% Hors Ligne)</string>
     <string name="map_layer_dark">Studio Sombre</string>
     <string name="map_layer_daylight">Rues de Jour</string>
     <string name="map_layer_osm">Grille OSM</string>
@@ -346,10 +346,10 @@
     <string name="battery_gps_polling_label">FRÉQUENCE GPS</string>
     <string name="battery_map_refresh_label">TUILES CARTE</string>
     <string name="battery_map_realtime_value">Temps Réel (0s)</string>
-    <string name="battery_saver_active_desc">Batterie sous 20% : sondage GPS réduit de 4s à 18s (28m) et rafraîchissement des tuiles de carte limité à 12s.</string>
-    <string name="battery_saver_normal_desc">Réduit automatiquement la fréquence GPS (4s → 18s) et le rafraîchissement de la carte lorsque la batterie passe sous 20%.</string>
-    <string name="battery_mode_auto_chip">Auto (&lt;20%)</string>
-    <string name="battery_simulate_14_btn">Tester Batterie Faible (14%)</string>
+    <string name="battery_saver_active_desc" formatted="false">Batterie sous 20% : sondage GPS réduit de 4s à 18s (28m) et rafraîchissement des tuiles de carte limité à 12s.</string>
+    <string name="battery_saver_normal_desc" formatted="false">Réduit automatiquement la fréquence GPS (4s → 18s) et le rafraîchissement de la carte lorsque la batterie passe sous 20%.</string>
+    <string name="battery_mode_auto_chip" formatted="false">Auto (&lt;20%)</string>
+    <string name="battery_simulate_14_btn" formatted="false">Tester Batterie Faible (14%)</string>
     <string name="battery_restore_live_btn">Batterie Réelle</string>
     <string name="cd_battery_expand">Développer l\'économiseur de batterie</string>
     <string name="cd_battery_collapse">Réduire l\'économiseur de batterie</string>

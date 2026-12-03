@@ -217,7 +217,7 @@
     <string name="tour_route_chip_format">%1$s (%2$d pkt)</string>
     <string name="tour_map_vertices_format">%1$d punktów śladu GPS • odwiedzono %2$d/%3$d punktów geofence</string>
     <string name="map_mode_live_street">Mapa Ulic i Satelitarna na Żywo</string>
-    <string name="map_mode_vector_radar">Radar Wektorowy (100% Offline)</string>
+    <string name="map_mode_vector_radar" formatted="false">Radar Wektorowy (100% Offline)</string>
     <string name="map_layer_dark">Ciemne Studio</string>
     <string name="map_layer_daylight">Ulice Dzienne</string>
     <string name="map_layer_osm">Siatka OSM</string>
@@ -346,10 +346,10 @@
     <string name="battery_gps_polling_label">ODPYTYWANIE GPS</string>
     <string name="battery_map_refresh_label">KAFELKI MAPY</string>
     <string name="battery_map_realtime_value">Na żywo (0s)</string>
-    <string name="battery_saver_active_desc">Bateria poniżej 20%: odpytywanie GPS wydłużone z 4s do 18s (28m), a odświeżanie kafelków mapy ograniczone do 12s.</string>
-    <string name="battery_saver_normal_desc">Automatycznie zmniejsza częstotliwość GPS (4s → 18s) i odświeżanie mapy, gdy poziom baterii spadnie poniżej 20%.</string>
-    <string name="battery_mode_auto_chip">Auto (&lt;20%)</string>
-    <string name="battery_simulate_14_btn">Test Niskiej Baterii (14%)</string>
+    <string name="battery_saver_active_desc" formatted="false">Bateria poniżej 20%: odpytywanie GPS wydłużone z 4s do 18s (28m), a odświeżanie kafelków mapy ograniczone do 12s.</string>
+    <string name="battery_saver_normal_desc" formatted="false">Automatycznie zmniejsza częstotliwość GPS (4s → 18s) i odświeżanie mapy, gdy poziom baterii spadnie poniżej 20%.</string>
+    <string name="battery_mode_auto_chip" formatted="false">Auto (&lt;20%)</string>
+    <string name="battery_simulate_14_btn" formatted="false">Test Niskiej Baterii (14%)</string>
     <string name="battery_restore_live_btn">Prawdziwa Bateria</string>
     <string name="cd_battery_expand">Rozwiń oszczędzanie baterii</string>
     <string name="cd_battery_collapse">Zwiń oszczędzanie baterii</string>

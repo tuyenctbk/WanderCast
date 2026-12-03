@@ -217,7 +217,7 @@
     <string name="tour_route_chip_format">%1$s (%2$d titik)</string>
     <string name="tour_map_vertices_format">%1$d titik jalur GPS • %2$d/%3$d titik geofence dikunjungi</string>
     <string name="map_mode_live_street">Peta Jalan &amp; Satelit Langsung</string>
-    <string name="map_mode_vector_radar">Radar Vektor (100% Offline)</string>
+    <string name="map_mode_vector_radar" formatted="false">Radar Vektor (100% Offline)</string>
     <string name="map_layer_dark">Studio Gelap</string>
     <string name="map_layer_daylight">Jalan Siang</string>
     <string name="map_layer_osm">Jaringan OSM</string>
@@ -346,10 +346,10 @@
     <string name="battery_gps_polling_label">INTERVAL GPS</string>
     <string name="battery_map_refresh_label">PETA JALAN</string>
     <string name="battery_map_realtime_value">Real-Time (0d)</string>
-    <string name="battery_saver_active_desc">Baterai di bawah 20%: frekuensi GPS dikurangi dari 4d ke 18d (28m) dan pembaruan ubin peta dibatasi setiap 12d.</string>
-    <string name="battery_saver_normal_desc">Otomatis mengurangi frekuensi polling GPS (4d → 18d) dan laju penyegaran ubin peta saat baterai di bawah 20%.</string>
-    <string name="battery_mode_auto_chip">Otomatis (&lt;20%)</string>
-    <string name="battery_simulate_14_btn">Uji Baterai Lemah (14%)</string>
+    <string name="battery_saver_active_desc" formatted="false">Baterai di bawah 20%: frekuensi GPS dikurangi dari 4d ke 18d (28m) dan pembaruan ubin peta dibatasi setiap 12d.</string>
+    <string name="battery_saver_normal_desc" formatted="false">Otomatis mengurangi frekuensi polling GPS (4d → 18d) dan laju penyegaran ubin peta saat baterai di bawah 20%.</string>
+    <string name="battery_mode_auto_chip" formatted="false">Otomatis (&lt;20%)</string>
+    <string name="battery_simulate_14_btn" formatted="false">Uji Baterai Lemah (14%)</string>
     <string name="battery_restore_live_btn">Pulihkan Baterai Asli</string>
     <string name="cd_battery_expand">Buka penghemat baterai</string>
     <string name="cd_battery_collapse">Tutup penghemat baterai</string>

@@ -217,7 +217,7 @@
     <string name="tour_route_chip_format">%1$s (%2$d nokta)</string>
     <string name="tour_map_vertices_format">%1$d GPS rota noktası • %2$d/%3$d geofence noktası ziyaret edildi</string>
     <string name="map_mode_live_street">Canlı Sokak ve Uydu Haritası</string>
-    <string name="map_mode_vector_radar">Vektör Radar (%100 Çevrimdışı)</string>
+    <string name="map_mode_vector_radar" formatted="false">Vektör Radar (%100 Çevrimdışı)</string>
     <string name="map_layer_dark">Koyu Stüdyo</string>
     <string name="map_layer_daylight">Gündüz Sokak</string>
     <string name="map_layer_osm">OSM Ağı</string>
@@ -346,10 +346,10 @@
     <string name="battery_gps_polling_label">GPS YOKLAMA</string>
     <string name="battery_map_refresh_label">HARİTA KAROLARI</string>
     <string name="battery_map_realtime_value">Gerçek Zamanlı (0sn)</string>
-    <string name="battery_saver_active_desc">Pil %20\'nin altında: GPS yoklama süresi 4sn\'den 18sn\'ye (28m) düşürüldü ve harita karosu yenilemesi 12sn aralıklarla sınırlandı.</string>
-    <string name="battery_saver_normal_desc">Cihaz pili %20\'nin altına düştüğünde GPS yoklama sıklığını (4sn → 18sn) ve harita yenileme hızını otomatik olarak azaltır.</string>
-    <string name="battery_mode_auto_chip">Otomatik (&lt;%20)</string>
-    <string name="battery_simulate_14_btn">Düşük Pil Testi (%14)</string>
+    <string name="battery_saver_active_desc" formatted="false">Pil %20\'nin altında: GPS yoklama süresi 4sn\'den 18sn\'ye (28m) düşürüldü ve harita karosu yenilemesi 12sn aralıklarla sınırlandı.</string>
+    <string name="battery_saver_normal_desc" formatted="false">Cihaz pili %20\'nin altına düştüğünde GPS yoklama sıklığını (4sn → 18sn) ve harita yenileme hızını otomatik olarak azaltır.</string>
+    <string name="battery_mode_auto_chip" formatted="false">Otomatik (&lt;%20)</string>
+    <string name="battery_simulate_14_btn" formatted="false">Düşük Pil Testi (%14)</string>
     <string name="battery_restore_live_btn">Gerçek Pil Durumu</string>
     <string name="cd_battery_expand">Pil tasarrufunu genişlet</string>
     <string name="cd_battery_collapse">Pil tasarrufunu daralt</string>

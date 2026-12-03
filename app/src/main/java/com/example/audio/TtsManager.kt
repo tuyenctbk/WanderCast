@@ -74,13 +74,13 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
     private var audioFocusRequest: AudioFocusRequest? = null
 
     private var tts: TextToSpeech? = null
-    private var isEngineInitialized = false
-    private var preferredLocale: Locale = Locale.US
+    @Volatile private var isEngineInitialized = false
+    @Volatile private var preferredLocale: Locale = Locale.US
 
     private val sentences = mutableListOf<String>()
-    private var currentIndex: Int = 0
-    private var currentTitle: String = ""
-    private var pendingSynthesisCallback: (() -> Unit)? = null
+    @Volatile private var currentIndex: Int = 0
+    @Volatile private var currentTitle: String = ""
+    @Volatile private var pendingSynthesisCallback: (() -> Unit)? = null
     private val utteranceGeneration = AtomicLong(0L)
 
     private val _state = MutableStateFlow(NarratorState())
@@ -283,13 +283,19 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
                 append(" ")
             }
             append(script.trim())
+            val isEnglish = preferredLocale.language.equals("en", ignoreCase = true)
             if (fieldFacts.isNotEmpty()) {
-                append(" Quick field note: ")
-                append(fieldFacts.first().trim())
-                if (!fieldFacts.first().trim().endsWith(".")) append(".")
+                val firstFact = fieldFacts.first().trim()
+                if (firstFact.isNotEmpty()) {
+                    append(if (isEnglish) " Quick field note: " else " ")
+                    append(firstFact)
+                    if (!firstFact.last().let { it == '.' || it == '!' || it == '?' || it == '。' || it == '！' || it == '？' || it == '؟' }) {
+                        append(".")
+                    }
+                }
             }
             if (explorerPrompt.isNotBlank()) {
-                append(" Look around you right now: ")
+                append(if (isEnglish) " Look around you right now: " else " ")
                 append(explorerPrompt.trim())
             }
         }
@@ -314,17 +320,19 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
             currentIndex = 0
             requestAudioFocus()
 
-            _state.value = _state.value.copy(
-                episodeTitle = title,
-                isSpeaking = true,
-                isPaused = false,
-                activeSentence = parsedSentences.first(),
-                activeWord = "",
-                currentSentenceIndex = 0,
-                totalSentences = parsedSentences.size,
-                progressFraction = 0f,
-                engineError = null
-            )
+            _state.update {
+                it.copy(
+                    episodeTitle = title,
+                    isSpeaking = true,
+                    isPaused = false,
+                    activeSentence = parsedSentences.first(),
+                    activeWord = "",
+                    currentSentenceIndex = 0,
+                    totalSentences = parsedSentences.size,
+                    progressFraction = 0f,
+                    engineError = null
+                )
+            }
             speakSentenceAt(0, gen)
         }
 
@@ -357,10 +365,12 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
         }
 
         currentTitle = title
-        _state.value = _state.value.copy(
-            episodeTitle = title,
-            totalSentences = totalNow
-        )
+        _state.update {
+            it.copy(
+                episodeTitle = title,
+                totalSentences = totalNow
+            )
+        }
 
         if (shouldStartImmediately && isEngineInitialized) {
             val gen = utteranceGeneration.incrementAndGet()
@@ -398,14 +408,18 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
     }
 
     fun pause() {
+        pendingSynthesisCallback = null
         utteranceGeneration.incrementAndGet()
         tts?.stop()
         abandonAudioFocus()
-        _state.value = _state.value.copy(
-            isSpeaking = false,
-            isPaused = true,
-            activeWord = ""
-        )
+        val hasQueue = synchronized(sentences) { sentences.isNotEmpty() }
+        _state.update {
+            it.copy(
+                isSpeaking = false,
+                isPaused = hasQueue && (it.isSpeaking || it.isPaused),
+                activeWord = ""
+            )
+        }
     }
 
     fun resume() {
@@ -416,13 +430,15 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
         currentIndex = resumeIdx
         val sentence = synchronized(sentences) { sentences.getOrElse(resumeIdx) { "" } }
         requestAudioFocus()
-        _state.value = _state.value.copy(
-            isSpeaking = true,
-            isPaused = false,
-            activeSentence = sentence,
-            currentSentenceIndex = resumeIdx,
-            totalSentences = total
-        )
+        _state.update {
+            it.copy(
+                isSpeaking = true,
+                isPaused = false,
+                activeSentence = sentence,
+                currentSentenceIndex = resumeIdx,
+                totalSentences = total
+            )
+        }
         speakSentenceAt(resumeIdx, gen)
     }
 
@@ -434,14 +450,16 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
         currentIndex = next
         val sentence = synchronized(sentences) { sentences[next] }
         requestAudioFocus()
-        _state.value = _state.value.copy(
-            isSpeaking = true,
-            isPaused = false,
-            currentSentenceIndex = next,
-            activeSentence = sentence,
-            activeWord = "",
-            progressFraction = (next.toFloat() / total.coerceAtLeast(1)).coerceIn(0f, 1f)
-        )
+        _state.update {
+            it.copy(
+                isSpeaking = true,
+                isPaused = false,
+                currentSentenceIndex = next,
+                activeSentence = sentence,
+                activeWord = "",
+                progressFraction = (next.toFloat() / total.coerceAtLeast(1)).coerceIn(0f, 1f)
+            )
+        }
         speakSentenceAt(next, gen)
     }
 
@@ -453,21 +471,23 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
         currentIndex = prev
         val sentence = synchronized(sentences) { sentences[prev] }
         requestAudioFocus()
-        _state.value = _state.value.copy(
-            isSpeaking = true,
-            isPaused = false,
-            currentSentenceIndex = prev,
-            activeSentence = sentence,
-            activeWord = "",
-            progressFraction = (prev.toFloat() / total.coerceAtLeast(1)).coerceIn(0f, 1f)
-        )
+        _state.update {
+            it.copy(
+                isSpeaking = true,
+                isPaused = false,
+                currentSentenceIndex = prev,
+                activeSentence = sentence,
+                activeWord = "",
+                progressFraction = (prev.toFloat() / total.coerceAtLeast(1)).coerceIn(0f, 1f)
+            )
+        }
         speakSentenceAt(prev, gen)
     }
 
     fun setSpeechRate(rate: Float) {
         val clamped = rate.coerceIn(0.75f, 1.5f)
         tts?.setSpeechRate(clamped)
-        _state.value = _state.value.copy(speechRate = clamped)
+        _state.update { it.copy(speechRate = clamped) }
         if (_state.value.isSpeaking) {
             val gen = utteranceGeneration.incrementAndGet()
             speakSentenceAt(currentIndex, gen)
@@ -477,7 +497,7 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
     fun setPitch(pitch: Float) {
         val clamped = pitch.coerceIn(0.7f, 1.4f)
         tts?.setPitch(clamped)
-        _state.value = _state.value.copy(pitch = clamped)
+        _state.update { it.copy(pitch = clamped) }
         if (_state.value.isSpeaking) {
             val gen = utteranceGeneration.incrementAndGet()
             speakSentenceAt(currentIndex, gen)
@@ -487,11 +507,13 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
     fun setVoicePersona(persona: TtsVoicePersona) {
         tts?.setPitch(persona.pitch)
         tts?.setSpeechRate(persona.defaultRate)
-        _state.value = _state.value.copy(
-            voicePersona = persona,
-            pitch = persona.pitch,
-            speechRate = persona.defaultRate
-        )
+        _state.update {
+            it.copy(
+                voicePersona = persona,
+                pitch = persona.pitch,
+                speechRate = persona.defaultRate
+            )
+        }
         if (_state.value.isSpeaking) {
             val gen = utteranceGeneration.incrementAndGet()
             speakSentenceAt(currentIndex, gen)
@@ -505,15 +527,18 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
     }
 
     fun stop() {
+        pendingSynthesisCallback = null
         utteranceGeneration.incrementAndGet()
         tts?.stop()
         abandonAudioFocus()
-        _state.value = _state.value.copy(
-            isSpeaking = false,
-            isPaused = false,
-            activeWord = "",
-            progressFraction = 0f
-        )
+        _state.update {
+            it.copy(
+                isSpeaking = false,
+                isPaused = false,
+                activeWord = "",
+                progressFraction = 0f
+            )
+        }
     }
 
     fun shutdown() {
@@ -582,7 +607,7 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
 
     private fun splitIntoSentences(text: String): List<String> {
         return text
-            .split(Regex("(?<=[.!?])\\s+"))
+            .split(Regex("(?<=[.!?؟])\\s+|(?<=[。！？])\\s*"))
             .map { it.trim() }
             .filter { it.length > 2 }
     }

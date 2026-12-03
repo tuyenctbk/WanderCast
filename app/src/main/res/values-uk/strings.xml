@@ -217,7 +217,7 @@
     <string name="tour_route_chip_format">%1$s (%2$d тчк)</string>
     <string name="tour_map_vertices_format">%1$d точок GPS-треку • відвідано %2$d/%3$d геозон</string>
     <string name="map_mode_live_street">Жива карта вулиць і супутник</string>
-    <string name="map_mode_vector_radar">Векторний радар (100% офлайн)</string>
+    <string name="map_mode_vector_radar" formatted="false">Векторний радар (100% офлайн)</string>
     <string name="map_layer_dark">Темна студія</string>
     <string name="map_layer_daylight">Денні вулиці</string>
     <string name="map_layer_osm">Сітка OSM</string>
@@ -346,10 +346,10 @@
     <string name="battery_gps_polling_label">ОПИТУВАННЯ GPS</string>
     <string name="battery_map_refresh_label">ТАЙЛИ КАРТИ</string>
     <string name="battery_map_realtime_value">Наживо (0с)</string>
-    <string name="battery_saver_active_desc">Заряд нижче 20%: інтервал опитування GPS збільшено з 4с до 18с (28м), а оновлення тайлів карти обмежено до 12с.</string>
-    <string name="battery_saver_normal_desc">Автоматично знижує частоту опитування GPS (4с → 18с) та оновлення карти, коли заряд батареї падає нижче 20%.</string>
-    <string name="battery_mode_auto_chip">Авто (&lt;20%)</string>
-    <string name="battery_simulate_14_btn">Тест низького заряду (14%)</string>
+    <string name="battery_saver_active_desc" formatted="false">Заряд нижче 20%: інтервал опитування GPS збільшено з 4с до 18с (28м), а оновлення тайлів карти обмежено до 12с.</string>
+    <string name="battery_saver_normal_desc" formatted="false">Автоматично знижує частоту опитування GPS (4с → 18с) та оновлення карти, коли заряд батареї падає нижче 20%.</string>
+    <string name="battery_mode_auto_chip" formatted="false">Авто (&lt;20%)</string>
+    <string name="battery_simulate_14_btn" formatted="false">Тест низького заряду (14%)</string>
     <string name="battery_restore_live_btn">Реальний заряд</string>
     <string name="cd_battery_expand">Розгорнути енергозбереження</string>
     <string name="cd_battery_collapse">Згорнути енергозбереження</string>

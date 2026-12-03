@@ -217,7 +217,7 @@
     <string name="tour_route_chip_format">%1$s (%2$d pts)</string>
     <string name="tour_map_vertices_format">%1$d vértices GPS • %2$d/%3$d pontos geofence visitados</string>
     <string name="map_mode_live_street">Mapa de Ruas e Satélite ao Vivo</string>
-    <string name="map_mode_vector_radar">Radar Vetorial (100% Offline)</string>
+    <string name="map_mode_vector_radar" formatted="false">Radar Vetorial (100% Offline)</string>
     <string name="map_layer_dark">Estúdio Escuro</string>
     <string name="map_layer_daylight">Ruas Diurno</string>
     <string name="map_layer_osm">Grade OSM</string>
@@ -346,10 +346,10 @@
     <string name="battery_gps_polling_label">FREQUÊNCIA GPS</string>
     <string name="battery_map_refresh_label">BLOCOS DO MAPA</string>
     <string name="battery_map_realtime_value">Tempo Real (0s)</string>
-    <string name="battery_saver_active_desc">Bateria abaixo de 20%: atualização de GPS reduzida de 4s para 18s (28m) e atualização de blocos do mapa limitada a intervalos de 12s.</string>
-    <string name="battery_saver_normal_desc">Reduz automaticamente a frequência do GPS (4s → 18s) e a taxa de atualização do mapa quando a bateria cai abaixo de 20%.</string>
-    <string name="battery_mode_auto_chip">Auto (&lt;20%)</string>
-    <string name="battery_simulate_14_btn">Testar Bateria Fraca (14%)</string>
+    <string name="battery_saver_active_desc" formatted="false">Bateria abaixo de 20%: atualização de GPS reduzida de 4s para 18s (28m) e atualização de blocos do mapa limitada a intervalos de 12s.</string>
+    <string name="battery_saver_normal_desc" formatted="false">Reduz automaticamente a frequência do GPS (4s → 18s) e a taxa de atualização do mapa quando a bateria cai abaixo de 20%.</string>
+    <string name="battery_mode_auto_chip" formatted="false">Auto (&lt;20%)</string>
+    <string name="battery_simulate_14_btn" formatted="false">Testar Bateria Fraca (14%)</string>
     <string name="battery_restore_live_btn">Bateria Real</string>
     <string name="cd_battery_expand">Expandir economia de bateria</string>
     <string name="cd_battery_collapse">Recolher economia de bateria</string>
