@@ -522,7 +522,9 @@ private fun CompletedWalkRouteCard(
                         val url = route.googleMapsUrl.ifBlank {
                             "https://www.google.com/maps/dir/?api=1&origin=${route.startLatitude},${route.startLongitude}&destination=${route.endLatitude},${route.endLongitude}&travelmode=walking"
                         }
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
                         try {
                             context.startActivity(intent)
                         } catch (_: Exception) {

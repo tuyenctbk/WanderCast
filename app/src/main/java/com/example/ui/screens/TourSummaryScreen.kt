@@ -358,26 +358,36 @@ fun TourSummaryScreen(
     val geofenceRadiusMeters = currentLocationState.triggerThresholdMeters.coerceAtLeast(45)
     val pointGeofenceStatuses: List<HistoricalPointGeofenceStatus> = remember(
         triggeredPoints,
+        currentLocationState.hasLocationFix,
         currentLocationState.latitude,
         currentLocationState.longitude,
         geofenceRadiusMeters,
         visitedHistoricalPointIds
     ) {
         triggeredPoints.mapIndexed { idx, ep ->
-            val distMeters = LocationGeofenceManager.haversineMeters(
-                currentLocationState.latitude,
-                currentLocationState.longitude,
-                ep.latitude,
-                ep.longitude
-            ).roundToInt()
-            val bearingDeg = LocationGeofenceManager.bearingDegrees(
-                currentLocationState.latitude,
-                currentLocationState.longitude,
-                ep.latitude,
-                ep.longitude
-            )
-            val cardinal = LocationGeofenceManager.cardinalFromBearing(bearingDeg)
-            val isInsideGeofenceNow = distMeters <= geofenceRadiusMeters
+            val hasFix = currentLocationState.hasLocationFix
+            val distMeters = if (hasFix) {
+                LocationGeofenceManager.haversineMeters(
+                    currentLocationState.latitude,
+                    currentLocationState.longitude,
+                    ep.latitude,
+                    ep.longitude
+                ).roundToInt()
+            } else {
+                0
+            }
+            val cardinal = if (hasFix) {
+                val bearingDeg = LocationGeofenceManager.bearingDegrees(
+                    currentLocationState.latitude,
+                    currentLocationState.longitude,
+                    ep.latitude,
+                    ep.longitude
+                )
+                LocationGeofenceManager.cardinalFromBearing(bearingDeg)
+            } else {
+                ""
+            }
+            val isInsideGeofenceNow = hasFix && distMeters <= geofenceRadiusMeters
             val isVisited = isInsideGeofenceNow || visitedHistoricalPointIds.contains(ep.id)
 
             HistoricalPointGeofenceStatus(
@@ -767,8 +777,8 @@ fun TourSummaryScreen(
                                             onPlayEpisode(episode)
                                         },
                                         visitedPointIds = effectiveVisitedIds,
-                                        currentGpsLat = currentLocationState.latitude,
-                                        currentGpsLng = currentLocationState.longitude,
+                                        currentGpsLat = currentLocationState.latitude.takeIf { currentLocationState.hasLocationFix },
+                                        currentGpsLng = currentLocationState.longitude.takeIf { currentLocationState.hasLocationFix },
                                         geofenceRadiusMeters = geofenceRadiusMeters,
                                         isBatterySaverActive = batteryPowerProfile.isBatterySaverActive,
                                         mapTileRefreshThrottleMs = batteryPowerProfile.mapTileRefreshThrottleMs
@@ -945,7 +955,11 @@ fun TourSummaryScreen(
                                     "https://www.google.com/maps/dir/?api=1&travelmode=walking&origin=${activeRoute.startLatitude},${activeRoute.startLongitude}&destination=${activeRoute.endLatitude},${activeRoute.endLongitude}"
                                 }
                                 try {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                    )
                                 } catch (_: Exception) {
                                 }
                             },

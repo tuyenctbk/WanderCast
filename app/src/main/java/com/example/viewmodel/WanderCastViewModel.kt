@@ -33,13 +33,21 @@ import com.example.util.SmartEngagementTelemetryState
 import com.example.util.SmartEventType
 import com.example.util.SmartPromptType
 import com.google.firebase.Firebase
+import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -48,6 +56,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
@@ -62,6 +72,21 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private const val TAG = "WanderCastViewModel"
+private const val PRIMARY_TIMEOUT_MS = 25_000L
+private const val FALLBACK_TIMEOUT_MS = 35_000L
+private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
+private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
+private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
+    "unavailable",
+    "overloaded",
+    "high demand",
+    "resource exhausted",
+    "resource_exhausted",
+    "quota",
+    "rate limit",
+    "too many requests",
+    "deadline exceeded",
+)
 private const val PREFS_NAME = "wandercast_smart_ai_prefs"
 private const val KEY_BYOK_GEMINI = "user_byok_gemini_api_key"
 private const val KEY_APP_LOCALE_TAG = "wandercast_app_locale_tag"
@@ -290,6 +315,7 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
     val engagementTelemetryState: StateFlow<SmartEngagementTelemetryState> = _engagementTelemetryState.asStateFlow()
 
     private var lastLoggedScreenRoute: String = ""
+    private val badgeSeedMutex = Mutex()
 
     private var sessionStartTimestamp: Long = System.currentTimeMillis()
     private val sessionWaypoints = mutableListOf<RouteWaypoint>()
@@ -630,7 +656,7 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
             combine(locationState, savedEpisodes, _progressResetExplicitly) { loc, episodes, isReset ->
                 Triple(loc, episodes, isReset)
             }.collectLatest { (loc, episodes, isReset) ->
-                if (episodes.isEmpty()) return@collectLatest
+                if (!loc.hasLocationFix || episodes.isEmpty()) return@collectLatest
                 val effectiveRadius = loc.triggerThresholdMeters.coerceAtLeast(45)
                 val newlyTriggeredIds = episodes.filter { ep ->
                     val dist = LocationGeofenceManager.haversineMeters(
@@ -794,13 +820,17 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
         )
     )
 
-    // Lazily initialized free-tier Gemini 3.8 Flash and 3.5 Flash-Lite models
+    // Lazily initialized free-tier Gemini 3.8 Flash (ThinkingLevel.LOW) and 3.5 Flash-Lite (ThinkingLevel.MINIMAL) models
     private val studioDocumentaryModel by lazy {
         Firebase.ai.generativeModel(
             modelName = "gemini-3.8-flash",
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
                 responseSchema = documentaryEpisodeSchema
+                maxOutputTokens = 4096
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.LOW
+                }
             }
         )
     }
@@ -811,6 +841,10 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
                 responseSchema = documentaryEpisodeSchema
+                maxOutputTokens = 4096
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
             }
         )
     }
@@ -821,6 +855,10 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
                 responseSchema = walkingRouteSchema
+                maxOutputTokens = 4096
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
             }
         )
     }
@@ -831,6 +869,24 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
                 responseSchema = visionLandmarkSchema
+                maxOutputTokens = 4096
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.LOW
+                }
+            }
+        )
+    }
+
+    private val ecoVisionLandmarkModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = visionLandmarkSchema
+                maxOutputTokens = 4096
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
             }
         )
     }
@@ -841,16 +897,83 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
                 responseSchema = triviaChallengeSchema
+                maxOutputTokens = 4096
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
             }
         )
     }
 
     private val liveHostStreamingModel by lazy {
-        Firebase.ai.generativeModel(modelName = "gemini-3.8-flash")
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.8-flash",
+            generationConfig = generationConfig {
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.LOW
+                }
+            }
+        )
     }
 
     private val ecoHostStreamingModel by lazy {
-        Firebase.ai.generativeModel(modelName = "gemini-3.5-flash-lite")
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = generationConfig {
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
+            }
+        )
+    }
+
+    private fun isTransientAiFailure(e: Exception): Boolean {
+        if (e is RequestTimeoutException || e is QuotaExceededException) {
+            return true
+        }
+        if (e is ServerException) {
+            val message = e.message.orEmpty().lowercase()
+            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
+                return false
+            }
+            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
+                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
+        }
+        return false
+    }
+
+    private suspend fun <T> runWithFallback(
+        primary: GenerativeModel,
+        fallback: GenerativeModel,
+        block: suspend (GenerativeModel) -> T
+    ): T {
+        if (primary === fallback) {
+            return withTimeout(FALLBACK_TIMEOUT_MS) { block(primary) }
+        }
+        try {
+            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary) }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransientAiFailure(e)) {
+                throw e
+            }
+            Log.w(TAG, "Primary model hit transient error; falling back", e)
+        }
+        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
+    }
+
+    private suspend fun streamJsonText(model: GenerativeModel, prompt: String): String {
+        val buffer = StringBuilder()
+        model.generateContentStream(prompt).collect { chunk ->
+            buffer.append(chunk.text.orEmpty())
+        }
+        return buffer.toString().ifBlank {
+            throw IllegalStateException("Model returned an empty streamed response.")
+        }
     }
 
     fun startLiveGpsTracking() {
@@ -1021,42 +1144,49 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
             setRequestProperty("Content-Type", "application/json; charset=UTF-8")
         }
 
-        val payload = JSONObject().apply {
-            put(
-                "contents",
-                JSONArray().put(
-                    JSONObject().put(
-                        "parts",
-                        JSONArray().put(JSONObject().put("text", prompt))
+        try {
+            val payload = JSONObject().apply {
+                put(
+                    "contents",
+                    JSONArray().put(
+                        JSONObject().put(
+                            "parts",
+                            JSONArray().put(JSONObject().put("text", prompt))
+                        )
                     )
                 )
-            )
-            put(
-                "generationConfig",
-                JSONObject().put("responseMimeType", "application/json")
-            )
-        }
+                put(
+                    "generationConfig",
+                    JSONObject().put("responseMimeType", "application/json")
+                )
+            }
 
-        OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
-            writer.write(payload.toString())
-            writer.flush()
-        }
+            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
+                writer.write(payload.toString())
+                writer.flush()
+            }
 
-        val code = conn.responseCode
-        if (code !in 200..299) {
-            throw IllegalStateException("BYOK Gemini call returned HTTP $code")
-        }
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                val errBody = conn.errorStream?.let { stream ->
+                    BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
+                }.orEmpty()
+                throw IllegalStateException("BYOK Gemini call returned HTTP $code: ${errBody.take(180)}")
+            }
 
-        val responseBody = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use {
-            it.readText()
+            val responseBody = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use {
+                it.readText()
+            }
+            val root = JSONObject(responseBody)
+            root.getJSONArray("candidates")
+                .getJSONObject(0)
+                .getJSONObject("content")
+                .getJSONArray("parts")
+                .getJSONObject(0)
+                .getString("text")
+        } finally {
+            conn.disconnect()
         }
-        val root = JSONObject(responseBody)
-        root.getJSONArray("candidates")
-            .getJSONObject(0)
-            .getJSONObject("content")
-            .getJSONArray("parts")
-            .getJSONObject(0)
-            .getString("text")
     }
 
     fun generateBlockDocumentary(
@@ -1118,7 +1248,7 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
                 recordWaypointInSession(blockState.latitude, blockState.longitude, blockState.streetBlockLabel)
                 synchronized(sessionEpisodeIds) { sessionEpisodeIds.add(id) }
                 _visitedHistoricalPointIds.value = _visitedHistoricalPointIds.value + id
-                _quotaStats.value = stats.copy(lastDispatchFromCache = true)
+                updateQuotaStats { it.copy(lastDispatchFromCache = true) }
                 _activeEpisode.value = savedFallback
                 _episodeState.value = EpisodeGenerationState.Success(
                     episode = savedFallback,
@@ -1174,17 +1304,16 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
 
             try {
                 val activeByokKey = if (usingByok) byokKey else null
-                val jsonString = withTimeout(50_000L) {
-                    if (activeByokKey != null) {
-                        callUserByokGeminiJson(activeByokKey, prompt)
+                val jsonString = if (activeByokKey != null) {
+                    withTimeout(50_000L) { callUserByokGeminiJson(activeByokKey, prompt) }
+                } else {
+                    val primaryModel = if (stats.selectedTier == AiUsageTier.ECO_FLASH_LITE) {
+                        ecoDocumentaryModel
                     } else {
-                        val targetModel = if (stats.selectedTier == AiUsageTier.ECO_FLASH_LITE) {
-                            ecoDocumentaryModel
-                        } else {
-                            studioDocumentaryModel
-                        }
-                        targetModel.generateContent(prompt).text
-                            ?: throw IllegalStateException("Model returned an empty documentary response.")
+                        studioDocumentaryModel
+                    }
+                    runWithFallback(primary = primaryModel, fallback = ecoDocumentaryModel) { model ->
+                        streamJsonText(model, prompt)
                     }
                 }
 
@@ -1284,10 +1413,12 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
                 synchronized(sessionEpisodeIds) { sessionEpisodeIds.add(fallbackId) }
                 _visitedHistoricalPointIds.value = _visitedHistoricalPointIds.value + fallbackId
 
-                _quotaStats.value = _quotaStats.value.copy(
-                    gracefulFallbacksCount = _quotaStats.value.gracefulFallbacksCount + 1,
-                    lastDispatchFromCache = true
-                )
+                updateQuotaStats {
+                    it.copy(
+                        gracefulFallbacksCount = it.gracefulFallbacksCount + 1,
+                        lastDispatchFromCache = true
+                    )
+                }
                 _activeEpisode.value = savedFallback
                 _episodeState.value = EpisodeGenerationState.Success(
                     episode = savedFallback,
@@ -1354,13 +1485,10 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
 
             try {
                 val byokKey = getSavedByokKey()
-                val jsonStr = withTimeout(35_000L) {
-                    if (stats.selectedTier == AiUsageTier.BYOK_USER_KEY && byokKey != null) {
-                        callUserByokGeminiJson(byokKey, prompt)
-                    } else {
-                        triviaChallengeModel.generateContent(prompt).text
-                            ?: throw IllegalStateException("Empty trivia response")
-                    }
+                val jsonStr = if (stats.selectedTier == AiUsageTier.BYOK_USER_KEY && byokKey != null) {
+                    withTimeout(FALLBACK_TIMEOUT_MS) { callUserByokGeminiJson(byokKey, prompt) }
+                } else {
+                    withTimeout(FALLBACK_TIMEOUT_MS) { streamJsonText(triviaChallengeModel, prompt) }
                 }
                 val json = JSONObject(jsonStr)
                 val q = json.getString("question")
@@ -1393,9 +1521,9 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
                 Log.w(TAG, "Trivia AI call failed: ${e.message}")
                 val fallbackChallenge = buildZeroTokenTriviaChallenge(currentBlock, activeEp)
                 if (fallbackChallenge != null) {
-                    _quotaStats.value = _quotaStats.value.copy(
-                        gracefulFallbacksCount = _quotaStats.value.gracefulFallbacksCount + 1
-                    )
+                    updateQuotaStats {
+                        it.copy(gracefulFallbacksCount = it.gracefulFallbacksCount + 1)
+                    }
                     _urbanTriviaState.value = UrbanTriviaState.ActiveQuestion(
                         challenge = fallbackChallenge,
                         score = triviaScore,
@@ -1485,17 +1613,22 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
                     appendLine("Identify the architectural style, materials, or plaque details, estimate the era, and provide a vivid 45-second (~95-110 words) radio commentary.")
                 }
 
-                val response = withTimeout(60_000L) {
-                    visionLandmarkModel.generateContent(
-                        content {
-                            image(scaledBitmap)
-                            text(prompt)
-                        }
-                    )
+                val visionPromptContent = content {
+                    image(scaledBitmap)
+                    text(prompt)
                 }
-
-                val jsonString = response.text
-                    ?: throw IllegalStateException("Vision model returned an empty response.")
+                val jsonString = runWithFallback(
+                    primary = visionLandmarkModel,
+                    fallback = ecoVisionLandmarkModel
+                ) { model ->
+                    val buffer = StringBuilder()
+                    model.generateContentStream(visionPromptContent).collect { chunk ->
+                        buffer.append(chunk.text.orEmpty())
+                    }
+                    buffer.toString().ifBlank {
+                        throw IllegalStateException("Vision model returned an empty response.")
+                    }
+                }
                 val json = JSONObject(jsonString)
                 val title = json.getString("landmarkTitle")
                 val style = json.getString("architecturalStyle")
@@ -1559,13 +1692,10 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
 
             try {
                 val byokKey = getSavedByokKey()
-                val jsonString = withTimeout(50_000L) {
-                    if (_quotaStats.value.selectedTier == AiUsageTier.BYOK_USER_KEY && byokKey != null) {
-                        callUserByokGeminiJson(byokKey, prompt)
-                    } else {
-                        walkingRouteModel.generateContent(prompt).text
-                            ?: throw IllegalStateException("Route planner returned empty response.")
-                    }
+                val jsonString = if (_quotaStats.value.selectedTier == AiUsageTier.BYOK_USER_KEY && byokKey != null) {
+                    withTimeout(50_000L) { callUserByokGeminiJson(byokKey, prompt) }
+                } else {
+                    withTimeout(FALLBACK_TIMEOUT_MS) { streamJsonText(walkingRouteModel, prompt) }
                 }
                 val json = JSONObject(jsonString)
                 val tourTitle = json.getString("tourTitle")
@@ -1733,21 +1863,30 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
                         .getOrDefault(jsonReply)
                     accumulated.append(parsedReply)
                 } else {
-                    val streamingModel = if (stats.selectedTier == AiUsageTier.ECO_FLASH_LITE) {
+                    val primaryStreamingModel = if (stats.selectedTier == AiUsageTier.ECO_FLASH_LITE) {
                         ecoHostStreamingModel
                     } else {
                         liveHostStreamingModel
                     }
-                    withTimeout(50_000L) {
-                        streamingModel.generateContentStream(prompt).collect { chunk ->
-                            val chunkText = chunk.text.orEmpty()
-                            accumulated.append(chunkText)
-                            _liveHostQaState.value = LiveHostQaState.Streaming(
-                                question = trimmed,
-                                partialReply = accumulated.toString()
-                            )
+                    val streamedReply = runWithFallback(
+                        primary = primaryStreamingModel,
+                        fallback = ecoHostStreamingModel
+                    ) { model ->
+                        val localBuffer = StringBuilder()
+                        model.generateContentStream(prompt).collect { chunk ->
+                            val delta = chunk.text
+                            if (!delta.isNullOrEmpty()) {
+                                localBuffer.append(delta)
+                                _liveHostQaState.value = LiveHostQaState.Streaming(
+                                    question = trimmed,
+                                    partialReply = localBuffer.toString()
+                                )
+                            }
                         }
+                        localBuffer.toString()
                     }
+                    accumulated.clear()
+                    accumulated.append(streamedReply)
                 }
 
                 val finalReply = accumulated.toString().trim()
@@ -1782,9 +1921,9 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
                         append("this block reflects the layered street grid evolution of ${currentBlock.cityRegion}, blending early masonry foundations with neighborhood storefront culture.")
                     }
                 }
-                _quotaStats.value = _quotaStats.value.copy(
-                    gracefulFallbacksCount = _quotaStats.value.gracefulFallbacksCount + 1
-                )
+                updateQuotaStats {
+                    it.copy(gracefulFallbacksCount = it.gracefulFallbacksCount + 1)
+                }
                 _liveHostQaState.value = LiveHostQaState.Success(
                     question = trimmed,
                     reply = fallbackReply
@@ -1867,6 +2006,12 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
             repository.toggleBookmark(episode)
             if (_activeEpisode.value?.id == episode.id) {
                 _activeEpisode.value = episode.copy(isBookmarked = willBeBookmarked)
+            }
+            val currentEpState = _episodeState.value
+            if (currentEpState is EpisodeGenerationState.Success && currentEpState.episode.id == episode.id) {
+                _episodeState.value = currentEpState.copy(
+                    episode = currentEpState.episode.copy(isBookmarked = willBeBookmarked)
+                )
             }
             if (willBeBookmarked) {
                 logAppEvent(
@@ -1962,6 +2107,7 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
             synchronized(sessionEpisodeIds) {
                 sessionEpisodeIds.clear()
             }
+            locationManager.resetSessionWalkedMetrics()
             logAppEvent(
                 eventType = SmartEventType.WALK_TOUR_SAVED,
                 screenName = lastLoggedScreenRoute.ifBlank { "tour_summary" },
@@ -2057,13 +2203,10 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
                         appendLine("Pre-generate a vivid 60-second (~140 words) radio documentary episode for this upcoming block so it can play with 0ms latency as soon as the walker arrives.")
                         appendLine("Return JSON with keys: episodeTitle, stationCallSign, hookLine, narrativeScript, fieldFacts (array of 3 strings), explorerPrompt, estimatedDurationSeconds (int).")
                     }
-                    val jsonString = withTimeout(45_000L) {
-                        if (activeByokKey != null) {
-                            callUserByokGeminiJson(activeByokKey, prompt)
-                        } else {
-                            ecoDocumentaryModel.generateContent(prompt).text
-                                ?: throw IllegalStateException("Empty lookahead response.")
-                        }
+                    val jsonString = if (activeByokKey != null) {
+                        withTimeout(45_000L) { callUserByokGeminiJson(activeByokKey, prompt) }
+                    } else {
+                        withTimeout(FALLBACK_TIMEOUT_MS) { streamJsonText(ecoDocumentaryModel, prompt) }
                     }
                     val json = JSONObject(jsonString)
                     val title = json.getString("episodeTitle")
@@ -2076,9 +2219,9 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
                     val durationSec = json.optInt("estimatedDurationSeconds", 60).coerceIn(45, 90)
                     val wordCount = script.split(Regex("\\s+")).count { it.isNotBlank() }
 
-                    _quotaStats.value = _quotaStats.value.copy(
-                        dailyApiCallsUsed = _quotaStats.value.dailyApiCallsUsed + 1
-                    )
+                    updateQuotaStats {
+                        it.copy(dailyApiCallsUsed = it.dailyApiCallsUsed + 1)
+                    }
 
                     EpisodeEntity(
                         title = title,
@@ -2121,9 +2264,9 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
                 val fallbackEntity = buildOfflineFallbackEpisode(lookaheadLoc, lens, "LOOKAHEAD FALLBACK")
                 val savedId = repository.insertEpisode(fallbackEntity)
                 val savedEp = fallbackEntity.copy(id = savedId)
-                _quotaStats.value = _quotaStats.value.copy(
-                    gracefulFallbacksCount = _quotaStats.value.gracefulFallbacksCount + 1
-                )
+                updateQuotaStats {
+                    it.copy(gracefulFallbacksCount = it.gracefulFallbacksCount + 1)
+                }
                 _lookaheadPrefetchState.value = LookaheadPrefetchState.WarmedInCache(
                     episode = savedEp,
                     targetBlockHint = targetHint
@@ -2155,8 +2298,8 @@ class WanderCastViewModel(application: Application) : AndroidViewModel(applicati
      * Registers the 8 digital badge achievement definitions in the Room `walk_badges` table on
      * first install. All badges start cleanly at 0 progress and locked until earned by real walks.
      */
-    private suspend fun seedInitialWalkBadgesIfEmpty() {
-        if (repository.countWalkBadges() > 0) return
+    private suspend fun seedInitialWalkBadgesIfEmpty() = badgeSeedMutex.withLock {
+        if (repository.countWalkBadges() > 0) return@withLock
         val initialBadges = listOf(
             WalkBadgeEntity(
                 badgeId = "first_transmission",

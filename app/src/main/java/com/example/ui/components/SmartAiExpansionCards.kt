@@ -947,7 +947,9 @@ fun WalkingRoutePlannerCard(
                                                 val mapIntent = Intent(
                                                     Intent.ACTION_VIEW,
                                                     Uri.parse(itinerary.googleMapsWalkingUrl)
-                                                )
+                                                ).apply {
+                                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                }
                                                 context.startActivity(mapIntent)
                                             } catch (e: Exception) {
                                                 android.util.Log.w("WalkingRoutePlanner", "No map viewer available", e)

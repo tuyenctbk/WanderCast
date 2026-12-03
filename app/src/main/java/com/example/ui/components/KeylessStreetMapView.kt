@@ -183,7 +183,11 @@ fun KeylessInteractiveStreetMapView(
 
     DisposableEffect(Unit) {
         onDispose {
-            webViewRef?.stopLoading()
+            webViewRef?.apply {
+                removeJavascriptInterface("WanderCastMapBridge")
+                stopLoading()
+                destroy()
+            }
             webViewRef = null
         }
     }
@@ -410,6 +414,7 @@ private const val LEAFLET_MAP_HTML = """
   var markersById = {};
   var currentBounds = null;
   var hasFittedInitialBounds = false;
+  var lastRouteSignature = '';
 
   var tileUrls = [
     "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
@@ -559,6 +564,14 @@ private const val LEAFLET_MAP_HTML = """
     var waypoints = data.waypoints || [];
     var points = data.points || [];
     var currentGps = data.currentGps || null;
+    var firstWp = waypoints.length > 0 ? (waypoints[0].lat + ',' + waypoints[0].lng) : '';
+    var lastWp = waypoints.length > 0 ? (waypoints[waypoints.length - 1].lat + ',' + waypoints[waypoints.length - 1].lng) : '';
+    var ptIds = points.map(function(p) { return p.id; }).join(',');
+    var routeSignature = waypoints.length + '|' + firstWp + '|' + lastWp + '|' + ptIds;
+    if (routeSignature !== lastRouteSignature) {
+      lastRouteSignature = routeSignature;
+      hasFittedInitialBounds = false;
+    }
     var latlngs = [];
 
     for (var i = 0; i < waypoints.length; i++) {

@@ -88,7 +88,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -365,9 +367,16 @@ fun WanderCastApp(
         }
     }
 
+    val layoutDirection = if (localized.configuration.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL) {
+        LayoutDirection.Rtl
+    } else {
+        LayoutDirection.Ltr
+    }
+
     CompositionLocalProvider(
         LocalContext provides localized.context,
-        LocalConfiguration provides localized.configuration
+        LocalConfiguration provides localized.configuration,
+        LocalLayoutDirection provides layoutDirection
     ) {
         if (showLanguagePickerDialog) {
             LanguagePickerDialog(

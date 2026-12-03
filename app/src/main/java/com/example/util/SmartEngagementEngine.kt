@@ -424,6 +424,8 @@ class SmartEngagementEngine(
         delightScore: Int,
         ignoreCooldownForSimulation: Boolean
     ): Boolean {
+        if (DEFAULT_INSTALLED_VERSION == LATEST_AVAILABLE_VERSION) return false
+
         val appliedVersion = prefs.getString(KEY_UPDATE_APPLIED_VERSION, "") ?: ""
         if (appliedVersion == LATEST_AVAILABLE_VERSION) return false
 

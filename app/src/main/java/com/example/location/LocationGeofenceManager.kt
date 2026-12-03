@@ -22,6 +22,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 import kotlin.coroutines.resume
@@ -95,6 +97,7 @@ class LocationGeofenceManager(
     private var previousLat: Double = 0.0
     private var previousLng: Double = 0.0
     private var hasReceivedInitialFix = false
+    private val coordinateMutex = Mutex()
 
     private val locationCallback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
@@ -138,8 +141,10 @@ class LocationGeofenceManager(
         // Observe manual broadcast action button pressed in the Foreground Notification
         scope.launch {
             LocationServiceBus.notificationBroadcastTrigger.collect {
-                markCurrentBlockBroadcasted()
-                onGeofenceBlockEntered(_locationState.value)
+                if (_locationState.value.hasLocationFix) {
+                    markCurrentBlockBroadcasted()
+                    onGeofenceBlockEntered(_locationState.value)
+                }
             }
         }
     }
@@ -263,6 +268,14 @@ class LocationGeofenceManager(
         _locationState.value = current.copy(distanceFromLastBroadcastMeters = 0)
     }
 
+    fun resetSessionWalkedMetrics() {
+        val current = _locationState.value
+        _locationState.value = current.copy(
+            totalWalkedMeters = 0,
+            blocksExploredCount = 0
+        )
+    }
+
     /**
      * Advances the walker ~95 meters in the specified compass direction so the user can test
      * crossing into a new block / geofence even when indoors or using an emulator.
@@ -323,85 +336,87 @@ class LocationGeofenceManager(
         fromLiveGps: Boolean
     ) {
         scope.launch(Dispatchers.IO) {
-            val current = _locationState.value
-            val isFirstFix = !hasReceivedInitialFix
-            if (isFirstFix) {
-                hasReceivedInitialFix = true
-                lastBroadcastLat = lat
-                lastBroadcastLng = lng
+            coordinateMutex.withLock {
+                val current = _locationState.value
+                val isFirstFix = !hasReceivedInitialFix
+                if (isFirstFix) {
+                    hasReceivedInitialFix = true
+                    lastBroadcastLat = lat
+                    lastBroadcastLng = lng
+                    previousLat = lat
+                    previousLng = lng
+                }
+
+                val stepDist = if (isFirstFix) 0 else haversineMeters(previousLat, previousLng, lat, lng).roundToInt()
+                val computedBearing = if (stepDist >= 3) {
+                    bearingDegrees(previousLat, previousLng, lat, lng)
+                } else {
+                    current.headingDegrees
+                }
+                val cardinal = cardinalFromBearing(computedBearing)
+                val (predLat, predLng) = projectPointAhead(lat, lng, computedBearing, 95.0)
                 previousLat = lat
                 previousLng = lng
-            }
 
-            val stepDist = if (isFirstFix) 0 else haversineMeters(previousLat, previousLng, lat, lng).roundToInt()
-            val computedBearing = if (stepDist >= 3) {
-                bearingDegrees(previousLat, previousLng, lat, lng)
-            } else {
-                current.headingDegrees
-            }
-            val cardinal = cardinalFromBearing(computedBearing)
-            val (predLat, predLng) = projectPointAhead(lat, lng, computedBearing, 95.0)
-            previousLat = lat
-            previousLng = lng
+                val distFromLastBroadcast = haversineMeters(lastBroadcastLat, lastBroadcastLng, lat, lng).roundToInt()
+                val geocoded = reverseGeocodeBlock(lat, lng)
+                val blockTitle = geocoded.first ?: formatCoordFallbackBlock(lat, lng)
+                val neighborhood = geocoded.second ?: current.neighborhoodName.ifBlank { blockTitle }
+                val city = geocoded.third ?: current.cityRegion.ifBlank { neighborhood }
 
-            val distFromLastBroadcast = haversineMeters(lastBroadcastLat, lastBroadcastLng, lat, lng).roundToInt()
-            val geocoded = reverseGeocodeBlock(lat, lng)
-            val blockTitle = geocoded.first ?: formatCoordFallbackBlock(lat, lng)
-            val neighborhood = geocoded.second ?: current.neighborhoodName.ifBlank { blockTitle }
-            val city = geocoded.third ?: current.cityRegion.ifBlank { neighborhood }
-
-            val crossedBlockThreshold = !isFirstFix && distFromLastBroadcast >= current.triggerThresholdMeters
-            val newBlocksCount = when {
-                isFirstFix -> current.blocksExploredCount.coerceAtLeast(1)
-                crossedBlockThreshold -> current.blocksExploredCount + 1
-                else -> current.blocksExploredCount
-            }
-
-            val predictedHint = "$blockTitle • +95m $cardinal"
-            val newState = current.copy(
-                hasLocationFix = true,
-                latitude = lat,
-                longitude = lng,
-                streetBlockLabel = blockTitle,
-                neighborhoodName = neighborhood,
-                cityRegion = city,
-                accuracyMeters = accuracy,
-                speedMetersPerSec = speed,
-                headingDegrees = computedBearing,
-                headingCardinal = cardinal,
-                predictedNextIntersectionLat = predLat,
-                predictedNextIntersectionLng = predLng,
-                predictedNextBlockHint = predictedHint,
-                isLiveGpsActive = fromLiveGps || current.isLiveGpsActive,
-                isFieldStepperMode = !fromLiveGps,
-                distanceFromLastBroadcastMeters = if (crossedBlockThreshold) 0 else distFromLastBroadcast,
-                blocksExploredCount = newBlocksCount,
-                totalWalkedMeters = current.totalWalkedMeters + stepDist.coerceAtMost(350)
-            )
-
-            if (crossedBlockThreshold) {
-                lastBroadcastLat = lat
-                lastBroadcastLng = lng
-            }
-
-            _locationState.value = newState
-
-            if (newState.isForegroundServiceActive) {
-                val remainingMeters = (newState.triggerThresholdMeters - newState.distanceFromLastBroadcastMeters).coerceAtLeast(0)
-                val statusMsg = if (crossedBlockThreshold) {
-                    context.getString(R.string.notif_entered_block_format, neighborhood)
-                } else {
-                    context.getString(R.string.notif_next_trigger_format, remainingMeters, neighborhood)
+                val crossedBlockThreshold = !isFirstFix && distFromLastBroadcast >= current.triggerThresholdMeters
+                val newBlocksCount = when {
+                    isFirstFix -> current.blocksExploredCount.coerceAtLeast(1)
+                    crossedBlockThreshold -> current.blocksExploredCount + 1
+                    else -> current.blocksExploredCount
                 }
-                LocationService.updateNotificationStatus(
-                    context = context,
-                    blockTitle = blockTitle,
-                    statusSubtitle = statusMsg
-                )
-            }
 
-            if (crossedBlockThreshold) {
-                onGeofenceBlockEntered(newState)
+                val predictedHint = "$blockTitle • +95m $cardinal"
+                val newState = current.copy(
+                    hasLocationFix = true,
+                    latitude = lat,
+                    longitude = lng,
+                    streetBlockLabel = blockTitle,
+                    neighborhoodName = neighborhood,
+                    cityRegion = city,
+                    accuracyMeters = accuracy,
+                    speedMetersPerSec = speed,
+                    headingDegrees = computedBearing,
+                    headingCardinal = cardinal,
+                    predictedNextIntersectionLat = predLat,
+                    predictedNextIntersectionLng = predLng,
+                    predictedNextBlockHint = predictedHint,
+                    isLiveGpsActive = fromLiveGps || current.isLiveGpsActive,
+                    isFieldStepperMode = !fromLiveGps,
+                    distanceFromLastBroadcastMeters = if (crossedBlockThreshold) 0 else distFromLastBroadcast,
+                    blocksExploredCount = newBlocksCount,
+                    totalWalkedMeters = current.totalWalkedMeters + stepDist.coerceAtMost(350)
+                )
+
+                if (crossedBlockThreshold) {
+                    lastBroadcastLat = lat
+                    lastBroadcastLng = lng
+                }
+
+                _locationState.value = newState
+
+                if (newState.isForegroundServiceActive) {
+                    val remainingMeters = (newState.triggerThresholdMeters - newState.distanceFromLastBroadcastMeters).coerceAtLeast(0)
+                    val statusMsg = if (crossedBlockThreshold) {
+                        context.getString(R.string.notif_entered_block_format, neighborhood)
+                    } else {
+                        context.getString(R.string.notif_next_trigger_format, remainingMeters, neighborhood)
+                    }
+                    LocationService.updateNotificationStatus(
+                        context = context,
+                        blockTitle = blockTitle,
+                        statusSubtitle = statusMsg
+                    )
+                }
+
+                if (crossedBlockThreshold) {
+                    onGeofenceBlockEntered(newState)
+                }
             }
         }
     }

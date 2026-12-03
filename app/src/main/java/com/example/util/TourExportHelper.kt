@@ -125,7 +125,9 @@ object TourExportHelper {
             putExtra(Intent.EXTRA_SUBJECT, subject)
             putExtra(Intent.EXTRA_TEXT, content)
         }
-        val chooser = Intent.createChooser(sendIntent, subject)
+        val chooser = Intent.createChooser(sendIntent, subject).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
         try {
             context.startActivity(chooser)
         } catch (_: Exception) {

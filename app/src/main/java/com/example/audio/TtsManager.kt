@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 
 private const val TAG = "WanderCastTtsManager"
 
@@ -80,6 +81,7 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
     private var currentIndex: Int = 0
     private var currentTitle: String = ""
     private var pendingSynthesisCallback: (() -> Unit)? = null
+    private val utteranceGeneration = AtomicLong(0L)
 
     private val _state = MutableStateFlow(NarratorState())
     val state: StateFlow<NarratorState> = _state.asStateFlow()
@@ -168,7 +170,9 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
     private fun configureUtteranceListener(engine: TextToSpeech) {
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
-                val idx = parseIndex(utteranceId)
+                val parsed = parseUtteranceId(utteranceId) ?: return
+                if (parsed.first != utteranceGeneration.get()) return
+                val idx = parsed.second
                 currentIndex = idx
                 val sentence = synchronized(sentences) { sentences.getOrNull(idx).orEmpty() }
                 val total = synchronized(sentences) { sentences.size.coerceAtLeast(1) }
@@ -187,7 +191,9 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
             }
 
             override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
-                val idx = parseIndex(utteranceId)
+                val parsed = parseUtteranceId(utteranceId) ?: return
+                if (parsed.first != utteranceGeneration.get()) return
+                val idx = parsed.second
                 val sentence = synchronized(sentences) { sentences.getOrNull(idx).orEmpty() }
                 if (start in 0..sentence.length && end in start..sentence.length) {
                     val word = sentence.substring(start, end).trim()
@@ -210,12 +216,15 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
             }
 
             override fun onDone(utteranceId: String?) {
-                val idx = parseIndex(utteranceId)
+                val parsed = parseUtteranceId(utteranceId) ?: return
+                val gen = parsed.first
+                if (gen != utteranceGeneration.get()) return
+                val idx = parsed.second
                 val nextIdx = idx + 1
                 val total = synchronized(sentences) { sentences.size }
                 if (nextIdx < total) {
                     currentIndex = nextIdx
-                    speakSentenceAt(nextIdx)
+                    speakSentenceAt(nextIdx, gen)
                 } else {
                     abandonAudioFocus()
                     _state.update {
@@ -232,12 +241,16 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
 
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
+                val parsed = parseUtteranceId(utteranceId)
+                if (parsed != null && parsed.first != utteranceGeneration.get()) return
                 Log.w(TAG, "TTS synthesis error for utterance=$utteranceId")
                 abandonAudioFocus()
                 _state.update { it.copy(isSpeaking = false) }
             }
 
             override fun onError(utteranceId: String?, errorCode: Int) {
+                val parsed = parseUtteranceId(utteranceId)
+                if (parsed != null && parsed.first != utteranceGeneration.get()) return
                 Log.w(TAG, "TTS synthesis error code=$errorCode for utterance=$utteranceId")
                 abandonAudioFocus()
                 _state.update {
@@ -292,6 +305,7 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
         if (parsedSentences.isEmpty()) return
 
         val startTask = {
+            val gen = utteranceGeneration.incrementAndGet()
             currentTitle = title
             synchronized(sentences) {
                 sentences.clear()
@@ -311,7 +325,7 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
                 progressFraction = 0f,
                 engineError = null
             )
-            speakSentenceAt(0)
+            speakSentenceAt(0, gen)
         }
 
         if (isEngineInitialized) {
@@ -349,25 +363,27 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
         )
 
         if (shouldStartImmediately && isEngineInitialized) {
+            val gen = utteranceGeneration.incrementAndGet()
             requestAudioFocus()
-            speakSentenceAt(currentIndex)
+            speakSentenceAt(currentIndex, gen)
         }
     }
 
-    private fun speakSentenceAt(index: Int) {
+    private fun speakSentenceAt(index: Int, generation: Long = utteranceGeneration.get()) {
         if (!isEngineInitialized) return
         val sentence = synchronized(sentences) { sentences.getOrNull(index) } ?: return
         val params = Bundle().apply {
             putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
         }
+        val uttId = "utt_${generation}_$index"
         val res = tts?.speak(
             sentence,
             TextToSpeech.QUEUE_FLUSH,
             params,
-            "utt_$index"
+            uttId
         )
         if (res == TextToSpeech.ERROR) {
-            Log.w(TAG, "TTS speak returned ERROR for utterance utt_$index")
+            Log.w(TAG, "TTS speak returned ERROR for utterance $uttId")
             abandonAudioFocus()
             _state.update { it.copy(isSpeaking = false) }
         }
@@ -382,6 +398,7 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
     }
 
     fun pause() {
+        utteranceGeneration.incrementAndGet()
         tts?.stop()
         abandonAudioFocus()
         _state.value = _state.value.copy(
@@ -394,6 +411,7 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
     fun resume() {
         val total = synchronized(sentences) { sentences.size }
         if (total == 0) return
+        val gen = utteranceGeneration.incrementAndGet()
         val resumeIdx = if (currentIndex >= total) 0 else currentIndex
         currentIndex = resumeIdx
         val sentence = synchronized(sentences) { sentences.getOrElse(resumeIdx) { "" } }
@@ -405,12 +423,13 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
             currentSentenceIndex = resumeIdx,
             totalSentences = total
         )
-        speakSentenceAt(resumeIdx)
+        speakSentenceAt(resumeIdx, gen)
     }
 
     fun skipForwardSentence() {
         val total = synchronized(sentences) { sentences.size }
         if (total == 0) return
+        val gen = utteranceGeneration.incrementAndGet()
         val next = (currentIndex + 1).coerceAtMost(total - 1)
         currentIndex = next
         val sentence = synchronized(sentences) { sentences[next] }
@@ -423,12 +442,13 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
             activeWord = "",
             progressFraction = (next.toFloat() / total.coerceAtLeast(1)).coerceIn(0f, 1f)
         )
-        speakSentenceAt(next)
+        speakSentenceAt(next, gen)
     }
 
     fun skipBackwardSentence() {
         val total = synchronized(sentences) { sentences.size }
         if (total == 0) return
+        val gen = utteranceGeneration.incrementAndGet()
         val prev = (currentIndex - 1).coerceAtLeast(0)
         currentIndex = prev
         val sentence = synchronized(sentences) { sentences[prev] }
@@ -441,7 +461,7 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
             activeWord = "",
             progressFraction = (prev.toFloat() / total.coerceAtLeast(1)).coerceIn(0f, 1f)
         )
-        speakSentenceAt(prev)
+        speakSentenceAt(prev, gen)
     }
 
     fun setSpeechRate(rate: Float) {
@@ -449,7 +469,8 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
         tts?.setSpeechRate(clamped)
         _state.value = _state.value.copy(speechRate = clamped)
         if (_state.value.isSpeaking) {
-            speakSentenceAt(currentIndex)
+            val gen = utteranceGeneration.incrementAndGet()
+            speakSentenceAt(currentIndex, gen)
         }
     }
 
@@ -458,7 +479,8 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
         tts?.setPitch(clamped)
         _state.value = _state.value.copy(pitch = clamped)
         if (_state.value.isSpeaking) {
-            speakSentenceAt(currentIndex)
+            val gen = utteranceGeneration.incrementAndGet()
+            speakSentenceAt(currentIndex, gen)
         }
     }
 
@@ -471,7 +493,8 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
             speechRate = persona.defaultRate
         )
         if (_state.value.isSpeaking) {
-            speakSentenceAt(currentIndex)
+            val gen = utteranceGeneration.incrementAndGet()
+            speakSentenceAt(currentIndex, gen)
         }
     }
 
@@ -482,6 +505,7 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
     }
 
     fun stop() {
+        utteranceGeneration.incrementAndGet()
         tts?.stop()
         abandonAudioFocus()
         _state.value = _state.value.copy(
@@ -547,8 +571,13 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
         }
     }
 
-    private fun parseIndex(utteranceId: String?): Int {
-        return utteranceId?.removePrefix("utt_")?.toIntOrNull() ?: currentIndex
+    private fun parseUtteranceId(utteranceId: String?): Pair<Long, Int>? {
+        if (utteranceId.isNullOrBlank() || !utteranceId.startsWith("utt_")) return null
+        val parts = utteranceId.removePrefix("utt_").split("_")
+        if (parts.size != 2) return null
+        val gen = parts[0].toLongOrNull() ?: return null
+        val idx = parts[1].toIntOrNull() ?: return null
+        return gen to idx
     }
 
     private fun splitIntoSentences(text: String): List<String> {
